@@ -1,0 +1,30 @@
+services:
+  majoris:
+    build:
+      context: ..
+      dockerfile: installers/Dockerfile
+    container_name: majoris-2
+    restart: unless-stopped
+    ports:
+      - "7777:7777"
+    environment:
+      - MAJORIS_HOST=0.0.0.0
+      - MAJORIS_PORT=7777
+      - MAJORIS_OLLAMA_URL=http://ollama:11434
+    volumes:
+      - majoris_data:/root/.majoris
+    depends_on:
+      - ollama
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: majoris-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+
+volumes:
+  majoris_data:
+  ollama_models:

@@ -1,0 +1,28 @@
+{
+  "name": "majoris-2",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "MAJORIS 2.0 — Local-first autonomous J.A.R.V.I.S. AI OS with multicolor 3D holographic Arc-Core, bilingual EN/FR voice, gesture YouTube & file transposition, total Glass-Box transparency, and 24/7 daemon for Desktop, Android & iOS.",
+  "bin": {
+    "majoris": "./cli.mjs"
+  },
+  "scripts": {
+    "start": "node cli.mjs start",
+    "start:lan": "node cli.mjs start --lan",
+    "test": "node --test tests/majoris.test.mjs",
+    "doctor": "node cli.mjs doctor"
+  },
+  "keywords": [
+    "autonomous-agent",
+    "jarvis",
+    "local-ai",
+    "ollama",
+    "voice-assistant",
+    "pwa",
+    "glass-box",
+    "multimodal",
+    "24-7-daemon",
+    "zero-dependency"
+  ],
+  "license": "MIT"
+}
