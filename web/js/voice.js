@@ -1,11 +1,13 @@
-// MAJORIS 2.0 — Real On-Device Human Neural Voice Engine (Zero API Key, Zero Robotic Synthesis).
+// MAJORIS 2.0 — Automatic Persistent Human Neural Voice Engine (Zero API Key, Zero Robotic Synthesis).
 // Four-tier natural human voice architecture:
-//   1. On-Device Browser Piper VITS Neural WASM (@diffusionstudio/vits-web — real human EN & FR voices cached locally!)
-//      + On-Device Browser Kokoro-82M Neural ONNX (kokoro-js — #1 open-weights lifelike neural voice!)
-//   2. Local Daemon Neural TTS Server (/api/tts -> Kokoro-FastAPI / Piper / OpenedAI-Speech on :8880)
+//   1. On-Device Browser Piper VITS Neural WASM (@diffusionstudio/vits-web — OPFS-cached human EN & FR voices!)
+//      - Default EN: en_GB-alan-medium (composed British male)
+//      - Default FR: fr_FR-tom-medium (natural French male) · fr_FR-siwis-medium (French female)
+//      + On-Device Browser Kokoro-82M Neural ONNX (kokoro-js — studio EN narration)
+//   2. Local Daemon Neural TTS Server (/api/tts -> Kokoro-FastAPI / Piper on :8880)
 //   3. Studio Cloud Neural BYOK (ElevenLabs Multilingual v2 / OpenAI tts-1-hd)
-//   4. High-Definition Ranked OS Neural Voice fallback (Edge Online Natural / Apple Enhanced / Google Neural)
-// Drives live Web Audio FFT frequency analysis so the 3D golden core breathes with every syllable!
+//   4. Best-Ranked OS Natural Voice fallback (while neural weights download on first boot)
+// Supports sentence-level streaming speech queue so speech starts BEFORE full text completes!
 
 function scoreBrowserVoice(v, targetLang) {
   const name = (v.name || '').toLowerCase();
@@ -15,11 +17,11 @@ function scoreBrowserVoice(v, targetLang) {
   if (targetLang === 'en' && (lang === 'en-gb' || lang === 'en-us')) score += 18;
   if (targetLang === 'fr' && lang === 'fr-fr') score += 18;
   if (/online.*natural|natural/i.test(name)) score += 130;
-  if (/\b(ava|andrew|aria|guy|brian|emma|ryan|sonia|denise|henri|vivienne|remy)\b/i.test(name)) score += 45;
+  if (/\b(ryan|daniel|brian|andrew|guy|ava|aria|emma|sonia|henri|remy|denise|vivienne)\b/i.test(name)) score += 45;
   if (/neural|wavenet|studio/i.test(name)) score += 95;
   if (/enhanced|premium|siri/i.test(name)) score += 90;
-  if (/google (uk english|us english|fran)/i.test(name)) score += 80;
-  if (/\b(daniel|samantha|thomas|am[eé]lie|audrey)\b/i.test(name)) score += 55;
+  if (/google (uk english male|uk english|us english|fran)/i.test(name)) score += 82;
+  if (/\b(samantha|thomas|am[eé]lie|audrey)\b/i.test(name)) score += 55;
   if (/espeak|festival|compact|eloquence|microsoft david|microsoft zira|microsoft hortense|microsoft paul/i.test(name)) score -= 100;
   return score;
 }
@@ -30,6 +32,7 @@ export function cleanTextForNaturalSpeech(raw) {
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/https?:\/\/\S+/g, '')
+    .replace(/\|[-:\s|]+\|/g, ' ')
     .replace(/[*#_~|>]+/g, ' ')
     .replace(/\s*\(\s*\)/g, '')
     .replace(/\s+/g, ' ')
@@ -56,24 +59,33 @@ export class MajorisVoice {
     this.fftRaf = null;
     this.playbackRaf = null;
 
-    // Single reusable <audio> element (critical for iOS Safari gesture grace + continuous neural playback!)
+    // Single reusable <audio> element (critical for iOS Safari gesture grace + continuous neural playback)
     this.audioEl = new Audio();
     this.audioEl.crossOrigin = 'anonymous';
     this._audioSourceAttached = false;
     this._playbackAnalyser = null;
     this._speakGen = 0;
 
-    // On-device browser neural TTS engines (cached locally via OPFS/CacheStorage)
+    // On-device browser neural TTS engines (cached permanently in OPFS)
     this.vitsMod = null;
     this.vitsReady = false;
+    this.vitsCachedVoices = new Set();
+    this.vitsDownloading = new Set();
     this.kokoroTts = null;
     this.kokoroReady = false;
     this.neuralLoading = false;
 
+    // Sentence-level streaming speech queue state
+    this._streamBuf = '';
+    this._streamLang = 'en';
+    this._streamQueue = [];
+    this._streamPumping = false;
+    this._streamGen = 0;
+
     this.config = {
       provider: 'auto', // 'auto' | 'browser-vits' | 'browser-kokoro' | 'local-neural' | 'openai' | 'elevenlabs' | 'browser-os'
       vitsVoiceEn: 'en_GB-alan-medium',
-      vitsVoiceFr: 'fr_FR-siwis-medium',
+      vitsVoiceFr: 'fr_FR-tom-medium',
       kokoroVoice: 'bm_george',
       voiceName: '',
       ttsBaseUrl: '',
@@ -131,17 +143,65 @@ export class MajorisVoice {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) this.audioCtx = new AC();
     }
-    if (this.audioCtx?.state === 'suspended') this.audioCtx.resume();
+    if (this.audioCtx?.state === 'suspended') this.audioCtx.resume().catch(() => {});
     return this.audioCtx;
   }
 
-  // Load real human Piper VITS neural voice models (EN + FR) directly inside the browser (WASM, ~60MB, cached offline!)
-  async enableLocalNeuralVoice({ engine = 'vits', lang = 'en' } = {}) {
-    if (this.neuralLoading) return false;
-    this.neuralLoading = true;
+  #voiceIdForLang(lang) {
+    return lang === 'fr'
+      ? (this.config.vitsVoiceFr || 'fr_FR-tom-medium')
+      : (this.config.vitsVoiceEn || 'en_GB-alan-medium');
+  }
+
+  // Safely check OPFS for already-downloaded Piper neural voices WITHOUT fetching CDN unless cached
+  async initCachedVoices() {
+    if (!navigator.storage?.getDirectory) return [];
     try {
-      if (engine === 'kokoro') {
-        this.onNeuralProgress?.({ progress: 0.05, text: 'Loading Kokoro-82M Neural Voice (ONNX ~90 MB)…' });
+      const root = await navigator.storage.getDirectory();
+      let dir;
+      try {
+        dir = await root.getDirectoryHandle('piper', { create: false });
+      } catch {
+        return [];
+      }
+      const found = [];
+      for await (const [name] of dir.entries()) {
+        if (name.endsWith('.onnx')) found.push(name.replace(/\.onnx$/, ''));
+      }
+      if (found.length) {
+        this.vitsMod = await import('https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm');
+        for (const id of found) this.vitsCachedVoices.add(id);
+        this.vitsReady = true;
+        this.activeVoiceLabel = `PIPER · ${found[0].includes('fr_FR') ? 'FR' : 'EN'}`;
+        this.onVoiceBackend?.(this.activeVoiceLabel);
+        this.onNeuralProgress?.({ progress: 1, text: `Cached Human Voices: ${found.join(', ')}` });
+      }
+      return found;
+    } catch {
+      return [];
+    }
+  }
+
+  // Silently warm the matching human neural voice into OPFS in background on first boot / language switch
+  async warmNeuralVoice(lang = 'en', { silent = true } = {}) {
+    if (this.config.provider === 'browser-os') return false;
+    if (navigator.connection?.saveData) return false;
+    const voiceId = this.#voiceIdForLang(lang);
+    if (this.vitsCachedVoices.has(voiceId) || this.vitsDownloading.has(voiceId)) return this.vitsCachedVoices.has(voiceId);
+    try {
+      return await this.enableLocalNeuralVoice({ engine: 'vits', lang, voiceId, silent });
+    } catch {
+      return false;
+    }
+  }
+
+  // Load real human Piper VITS neural voice models (EN + FR) or Kokoro-82M directly inside the browser (OPFS-cached!)
+  async enableLocalNeuralVoice({ engine = 'vits', lang = 'en', voiceId = '', silent = false } = {}) {
+    if (engine === 'kokoro') {
+      if (this.neuralLoading) return false;
+      this.neuralLoading = true;
+      try {
+        this.onNeuralProgress?.({ progress: 0.05, text: 'Loading Kokoro-82M Studio Voice (ONNX ~90 MB)…' });
         const mod = await import('https://cdn.jsdelivr.net/npm/kokoro-js/+esm');
         this.kokoroTts = await mod.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
           dtype: 'q8',
@@ -154,31 +214,52 @@ export class MajorisVoice {
         });
         this.kokoroReady = true;
         this.config.provider = 'browser-kokoro';
-        this.activeVoiceLabel = 'KOKORO-82M NEURAL';
+        this.activeVoiceLabel = 'KOKORO-82M';
         this.onVoiceBackend?.(this.activeVoiceLabel);
         this.onNeuralProgress?.({ progress: 1, text: 'Kokoro-82M Neural Voice Ready' });
         return true;
+      } catch (err) {
+        this.onNeuralProgress?.({ progress: 0, text: `Kokoro load failed: ${err.message}`, error: err.message });
+        throw err;
+      } finally {
+        this.neuralLoading = false;
       }
+    }
 
-      // Default: Piper VITS WASM (fast on desktop & smartphones, true human French & English voices!)
-      const voiceId = lang === 'fr' ? (this.config.vitsVoiceFr || 'fr_FR-siwis-medium') : (this.config.vitsVoiceEn || 'en_GB-alan-medium');
-      this.onNeuralProgress?.({ progress: 0.08, text: `Downloading Piper Neural Voice (${voiceId})…` });
-      this.vitsMod = await import('https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm');
-      await this.vitsMod.download(voiceId, (prog) => {
+    const chosenId = voiceId || this.#voiceIdForLang(lang);
+    if (this.vitsDownloading.has(chosenId)) return false;
+    this.vitsDownloading.add(chosenId);
+    this.neuralLoading = true;
+    try {
+      if (!silent) {
+        this.onNeuralProgress?.({ progress: 0.08, text: `Downloading Human Neural Voice (${chosenId})…` });
+      }
+      if (!this.vitsMod) {
+        this.vitsMod = await import('https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm');
+      }
+      await this.vitsMod.download(chosenId, (prog) => {
         const pct = prog?.total ? Math.min(0.99, prog.loaded / prog.total) : 0.45;
-        this.onNeuralProgress?.({ progress: pct, text: `Neural Voice (${voiceId}): ${Math.round(pct * 100)}%` });
+        this.onNeuralProgress?.({
+          progress: pct,
+          text: `Human Voice (${chosenId}): ${Math.round(pct * 100)}%`,
+        });
       });
+      this.vitsCachedVoices.add(chosenId);
+      if (lang === 'fr') this.config.vitsVoiceFr = chosenId;
+      else this.config.vitsVoiceEn = chosenId;
       this.vitsReady = true;
-      this.config.provider = 'browser-vits';
-      this.activeVoiceLabel = `PIPER NEURAL (${lang.toUpperCase()})`;
-      this.onVoiceBackend?.(this.activeVoiceLabel);
-      this.onNeuralProgress?.({ progress: 1, text: `Neural Voice Ready (${voiceId})` });
+      if (this.config.provider === 'auto' || this.config.provider === 'browser-vits') {
+        this.activeVoiceLabel = `PIPER · ${chosenId.includes('fr_FR') ? 'FR' : 'EN'}`;
+        this.onVoiceBackend?.(this.activeVoiceLabel);
+      }
+      this.onNeuralProgress?.({ progress: 1, text: `Human Voice Ready (${chosenId})` });
       return true;
     } catch (err) {
       this.onNeuralProgress?.({ progress: 0, text: `Neural voice load failed: ${err.message}`, error: err.message });
       throw err;
     } finally {
-      this.neuralLoading = false;
+      this.vitsDownloading.delete(chosenId);
+      this.neuralLoading = this.vitsDownloading.size > 0;
     }
   }
 
@@ -192,17 +273,17 @@ export class MajorisVoice {
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(kind === 'transpose' ? 1100 : 820, t);
+    filter.frequency.setValueAtTime(kind === 'transpose' ? 1280 : 940, t);
     osc.type = 'sine';
-    const f0 = kind === 'wake' ? 500 : kind === 'transpose' ? 420 : 350;
+    const f0 = kind === 'wake' ? 560 : kind === 'transpose' ? 460 : 390;
     osc.frequency.setValueAtTime(f0, t);
-    osc.frequency.exponentialRampToValueAtTime(f0 * (kind === 'wake' ? 1.16 : 0.92), t + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(f0 * (kind === 'wake' ? 1.18 : 0.94), t + 0.07);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.016, t + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.015, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
     osc.connect(filter).connect(gain).connect(ctx.destination);
     osc.start(t);
-    osc.stop(t + 0.11);
+    osc.stop(t + 0.1);
   }
 
   async startMicVisualizer() {
@@ -307,12 +388,64 @@ export class MajorisVoice {
 
   stopSpeaking() {
     this._speakGen++;
+    this._streamGen++;
+    this._streamQueue = [];
+    this._streamBuf = '';
     cancelAnimationFrame(this.playbackRaf);
     try { this.audioEl.pause(); this.audioEl.currentTime = 0; } catch { /* ignore */ }
     if ('speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
     }
     this.onAudioLevel?.(null, 0);
+  }
+
+  // Sentence-level streaming speech queue for near-zero time-to-first-audio
+  beginStreamSpeech(lang = 'en') {
+    if (this.muted) return;
+    this.stopSpeaking();
+    this._streamBuf = '';
+    this._streamLang = lang === 'fr' ? 'fr' : 'en';
+    this._streamQueue = [];
+    this._streamGen++;
+  }
+
+  pushStreamDelta(deltaText) {
+    if (this.muted || !deltaText) return;
+    this._streamBuf += deltaText;
+    // Flush complete sentences as soon as punctuation + whitespace arrives
+    const m = this._streamBuf.match(/^([\s\S]*?[.!?])(\s+|$)([\s\S]*)$/);
+    if (m && m[1].trim().length >= 16) {
+      const sentence = cleanTextForNaturalSpeech(m[1]);
+      this._streamBuf = m[3] || '';
+      if (sentence) {
+        this._streamQueue.push(sentence);
+        this.#pumpStreamQueue(this._streamGen);
+      }
+    }
+  }
+
+  endStreamSpeech(langOverride = '') {
+    if (langOverride) this._streamLang = langOverride === 'fr' ? 'fr' : 'en';
+    if (this.muted) return;
+    const tail = cleanTextForNaturalSpeech(this._streamBuf);
+    this._streamBuf = '';
+    if (tail && tail.length >= 2) {
+      this._streamQueue.push(tail);
+      this.#pumpStreamQueue(this._streamGen);
+    }
+  }
+
+  async #pumpStreamQueue(sGen) {
+    if (this._streamPumping) return;
+    this._streamPumping = true;
+    try {
+      while (this._streamQueue.length > 0 && sGen === this._streamGen && !this.muted) {
+        const sentence = this._streamQueue.shift();
+        await this.speak(sentence, this._streamLang, { interrupt: false });
+      }
+    } finally {
+      this._streamPumping = false;
+    }
   }
 
   async #playAudioBlob(blob, label, gen) {
@@ -426,11 +559,11 @@ export class MajorisVoice {
     return false;
   }
 
-  async speak(text, lang = 'en') {
+  async speak(text, lang = 'en', { interrupt = true } = {}) {
     if (this.muted || !text) return;
     const clean = cleanTextForNaturalSpeech(text);
     if (!clean) return;
-    this.stopSpeaking();
+    if (interrupt) this.stopSpeaking();
     const gen = this._speakGen;
     const targetLang = lang === 'fr' ? 'fr' : 'en';
 
@@ -442,66 +575,75 @@ export class MajorisVoice {
           if (gen !== this._speakGen) return;
           const out = await this.kokoroTts.generate(s, { voice: this.config.kokoroVoice || 'bm_george' });
           const blob = out.toBlob ? out.toBlob() : new Blob([out.audio], { type: 'audio/wav' });
-          await this.#playAudioBlob(blob, 'KOKORO-82M NEURAL', gen);
+          await this.#playAudioBlob(blob, 'KOKORO-82M', gen);
         }
         this.onStateChange?.(this.listening ? 'listening' : 'idle');
         return;
       } catch { /* fall through */ }
     }
 
-    // Tier 2: On-Device Browser Piper VITS Neural WASM (True Human EN & FR Voices, Zero API Key!)
-    if (this.vitsReady && this.vitsMod && this.config.provider !== 'browser-os') {
+    // Tier 2: On-Device Browser Piper VITS Neural WASM (strictly when voiceId is cached!)
+    const voiceId = this.#voiceIdForLang(targetLang);
+    if (this.vitsReady && this.vitsMod && this.vitsCachedVoices.has(voiceId) && this.config.provider !== 'browser-os') {
       try {
-        const voiceId = targetLang === 'fr'
-          ? (this.config.vitsVoiceFr || 'fr_FR-siwis-medium')
-          : (this.config.vitsVoiceEn || 'en_GB-alan-medium');
-        const sentences = clean.slice(0, 620).match(/[^.!?]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) || [clean];
-        for (const s of sentences) {
+        const sentences = clean.slice(0, 640).match(/[^.!?]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) || [clean];
+        for (let i = 0; i < sentences.length; i++) {
           if (gen !== this._speakGen) return;
-          const wavBlob = await this.vitsMod.predict({ text: s, voiceId });
-          await this.#playAudioBlob(wavBlob, `PIPER NEURAL · ${targetLang.toUpperCase()}`, gen);
+          const wavBlob = await this.vitsMod.predict({ text: sentences[i], voiceId });
+          await this.#playAudioBlob(wavBlob, `PIPER · ${targetLang.toUpperCase()}`, gen);
         }
         this.onStateChange?.(this.listening ? 'listening' : 'idle');
         return;
       } catch { /* fall through cleanly */ }
+    } else if (this.config.provider !== 'browser-os' && !this.vitsDownloading.has(voiceId)) {
+      // Quietly warm the missing language voice so next turn is 100% human neural
+      this.warmNeuralVoice(targetLang, { silent: true });
     }
 
     // Tier 3: Local Daemon Kokoro/Piper or Studio Cloud BYOK (OpenAI HD / ElevenLabs)
     if (await this.#tryExternalNeural(clean, targetLang, gen)) return;
 
-    // Tier 4: Best-Ranked OS Natural Voice fallback with sentence chunking
+    // Tier 4: Best-Ranked OS Natural Voice fallback
     if (!('speechSynthesis' in window)) return;
-    try {
-      const voices = window.speechSynthesis.getVoices() || [];
-      let chosen = null;
-      if (this.config.voiceName) {
-        chosen = voices.find((v) => v.name === this.config.voiceName && v.lang.toLowerCase().startsWith(targetLang))
-          || voices.find((v) => v.name === this.config.voiceName);
-      }
-      if (!chosen) {
-        const ranked = voices
-          .map((v) => ({ v, score: scoreBrowserVoice(v, targetLang) }))
-          .filter((x) => x.score > -500)
-          .sort((a, b) => b.score - a.score);
-        chosen = ranked[0]?.v || voices.find((v) => v.lang.toLowerCase().startsWith(targetLang)) || null;
-      }
-      this.activeVoiceLabel = chosen ? chosen.name.replace(/Microsoft |Google |Online \(Natural\)/gi, '').trim() : 'OS Voice';
-      this.onVoiceBackend?.(this.activeVoiceLabel);
-
-      const sentences = clean.slice(0, 560).match(/[^.!?]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) || [clean];
-      sentences.forEach((sentence, idx) => {
-        const utt = new SpeechSynthesisUtterance(sentence);
-        utt.lang = chosen?.lang || (targetLang === 'fr' ? 'fr-FR' : 'en-US');
-        utt.rate = Math.max(0.84, Math.min(1.2, Number(this.config.speed) || 0.98));
-        utt.pitch = 1.0;
-        if (chosen) utt.voice = chosen;
-        if (idx === 0) utt.onstart = () => this.onStateChange?.('speaking');
-        if (idx === sentences.length - 1) {
-          utt.onend = () => this.onStateChange?.(this.listening ? 'listening' : 'idle');
-          utt.onerror = () => this.onStateChange?.(this.listening ? 'listening' : 'idle');
+    await new Promise((resolve) => {
+      try {
+        const voices = window.speechSynthesis.getVoices() || [];
+        let chosen = null;
+        if (this.config.voiceName) {
+          chosen = voices.find((v) => v.name === this.config.voiceName && v.lang.toLowerCase().startsWith(targetLang))
+            || voices.find((v) => v.name === this.config.voiceName);
         }
-        window.speechSynthesis.speak(utt);
-      });
-    } catch { /* ignore */ }
+        if (!chosen) {
+          const ranked = voices
+            .map((v) => ({ v, score: scoreBrowserVoice(v, targetLang) }))
+            .filter((x) => x.score > -500)
+            .sort((a, b) => b.score - a.score);
+          chosen = ranked[0]?.v || voices.find((v) => v.lang.toLowerCase().startsWith(targetLang)) || null;
+        }
+        this.activeVoiceLabel = chosen ? chosen.name.replace(/Microsoft |Google |Online \(Natural\)/gi, '').trim() : 'OS Voice';
+        this.onVoiceBackend?.(this.activeVoiceLabel);
+
+        const sentences = clean.slice(0, 560).match(/[^.!?]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) || [clean];
+        sentences.forEach((sentence, idx) => {
+          const utt = new SpeechSynthesisUtterance(sentence);
+          utt.lang = chosen?.lang || (targetLang === 'fr' ? 'fr-FR' : 'en-US');
+          utt.rate = Math.max(0.84, Math.min(1.2, Number(this.config.speed) || 0.98));
+          utt.pitch = 1.0;
+          if (chosen) utt.voice = chosen;
+          if (idx === 0) utt.onstart = () => this.onStateChange?.('speaking');
+          if (idx === sentences.length - 1) {
+            utt.onend = () => {
+              this.onStateChange?.(this.listening ? 'listening' : 'idle');
+              resolve();
+            };
+            utt.onerror = () => {
+              this.onStateChange?.(this.listening ? 'listening' : 'idle');
+              resolve();
+            };
+          }
+          window.speechSynthesis.speak(utt);
+        });
+      } catch { resolve(); }
+    });
   }
 }

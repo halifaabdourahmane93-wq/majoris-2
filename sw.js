@@ -1,4 +1,4 @@
-const CACHE = 'majoris-2-v3.0';
+const CACHE = 'majoris-2-v4.0';
 const ASSETS = [
   './',
   './index.html',

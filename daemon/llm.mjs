@@ -40,21 +40,51 @@ export class IntelligenceRouter {
     this.openaiKey = config.openaiKey || process.env.OPENAI_API_KEY || '';
     this.model = config.model || process.env.MAJORIS_MODEL || 'auto';
     this.detectedOllama = [];
+    this._probeCache = null;
+    this._probeAt = 0;
   }
 
-  async probeLocalModels() {
+  async probeLocalModels({ force = false } = {}) {
+    const now = Date.now();
+    if (!force && this._probeCache && now - this._probeAt < 25_000) return this._probeCache;
     try {
-      const res = await fetch(`${this.ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(1200) });
+      const res = await fetch(`${this.ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(450) });
       if (res.ok) {
         const j = await res.json();
         this.detectedOllama = (j.models || []).map((m) => m.name);
-        return { provider: 'ollama', url: this.ollamaUrl, models: this.detectedOllama };
+        this._probeCache = { provider: 'ollama', url: this.ollamaUrl, models: this.detectedOllama };
+        this._probeAt = now;
+        return this._probeCache;
       }
     } catch { /* Ollama not running locally */ }
-    return { provider: 'majoris-core-v2', url: 'embedded', models: ['majoris-core-v2 (built-in)'] };
+    this._probeCache = { provider: 'majoris-core-v2', url: 'embedded', models: ['majoris-core-v2 (built-in)'] };
+    this._probeAt = now;
+    return this._probeCache;
   }
 
-  async synthesize({ prompt, lang, persona = 'core', toolResults = [], memoryHits = [], imageDataUrl = '', overrideConfig = {} }) {
+  #buildArtifactSummary(activeArtifact) {
+    if (!activeArtifact || !activeArtifact.title) return '';
+    const bits = [
+      `Title: ${activeArtifact.title}`,
+      activeArtifact.kind ? `Type: ${activeArtifact.kind}` : '',
+      activeArtifact.author ? `Source: ${activeArtifact.author}` : '',
+      activeArtifact.chapters?.length
+        ? `Chapters: ${activeArtifact.chapters.slice(0, 10).map((c) => `${c.time} ${c.label}`).join('; ')}`
+        : '',
+      activeArtifact.transcript
+        ? `Transcript:\n${String(activeArtifact.transcript).slice(0, 1800)}`
+        : (activeArtifact.description || activeArtifact.excerpt)
+          ? `Content:\n${String(activeArtifact.description || activeArtifact.excerpt).slice(0, 1800)}`
+          : '',
+    ].filter(Boolean);
+    return bits.join('\n').slice(0, 2400);
+  }
+
+  async synthesize(opts) {
+    return this.synthesizeStream(opts);
+  }
+
+  async synthesizeStream({ prompt, lang, persona = 'core', toolResults = [], memoryHits = [], imageDataUrl = '', activeArtifact = null, overrideConfig = {}, onToken = null }) {
     const modelPref = overrideConfig.model || this.model;
     const ollamaUrl = overrideConfig.ollamaUrl || this.ollamaUrl;
     const openaiBase = overrideConfig.openaiBase || this.openaiBase;
@@ -63,10 +93,16 @@ export class IntelligenceRouter {
     const pDef = PERSONAS[persona] || PERSONAS.core;
     const systemPrompt = lang === 'fr' ? pDef.fr : pDef.en;
 
-    const contextBlock = JSON.stringify({ toolResults, memoryHits: memoryHits.slice(0, 4) }, null, 2).slice(0, 7500);
+    const artifactSummary = this.#buildArtifactSummary(activeArtifact);
+    const contextObj = {
+      toolResults,
+      memoryHits: memoryHits.slice(0, 4),
+      ...(artifactSummary ? { activeArtifact: artifactSummary } : {}),
+    };
+    const contextBlock = JSON.stringify(contextObj, null, 2).slice(0, 8000);
     const fullUser = `User request: ${prompt}\n\nLive Glass-Box Execution Data:\n${contextBlock}`;
 
-    // 1. OpenAI-compatible endpoint (LM Studio / vLLM / OpenAI BYOK — supports Vision if imageDataUrl supplied)
+    // 1. OpenAI-compatible endpoint (SSE live streaming — supports Vision)
     if (openaiBase && (openaiKey || openaiBase.includes('localhost') || openaiBase.includes('127.0.0.1'))) {
       try {
         const userContent = imageDataUrl
@@ -85,18 +121,51 @@ export class IntelligenceRouter {
               { role: 'user', content: userContent },
             ],
             temperature: 0.35,
+            stream: Boolean(onToken),
           }),
-          signal: AbortSignal.timeout(20000),
+          signal: AbortSignal.timeout(24000),
         });
         if (res.ok) {
-          const j = await res.json();
-          const text = j.choices?.[0]?.message?.content?.trim();
-          if (text) return { text, backend: `openai-compat:${modelPref}` };
+          if (onToken && res.body) {
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+            let full = '';
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const lines = buf.split('\n');
+              buf = lines.pop() || '';
+              for (const line of lines) {
+                const t = line.trim();
+                if (!t.startsWith('data:')) continue;
+                const payload = t.slice(5).trim();
+                if (payload === '[DONE]') continue;
+                try {
+                  const j = JSON.parse(payload);
+                  const delta = j.choices?.[0]?.delta?.content || '';
+                  if (delta) {
+                    full += delta;
+                    onToken(delta, full);
+                  }
+                } catch { /* ignore partial chunk */ }
+              }
+            }
+            if (full.trim()) return { text: full.trim(), backend: `openai-compat:${modelPref}` };
+          } else {
+            const j = await res.json();
+            const text = j.choices?.[0]?.message?.content?.trim();
+            if (text) {
+              onToken?.(text, text);
+              return { text, backend: `openai-compat:${modelPref}` };
+            }
+          }
         }
       } catch { /* fall through cleanly */ }
     }
 
-    // 2. Local Ollama (supports multimodal vision when llama3.2-vision / llava / qwen2.5vl is installed)
+    // 2. Local Ollama (NDJSON live streaming — supports vision models)
     if (this.detectedOllama.length > 0 || (modelPref !== 'auto' && modelPref !== 'majoris-core-v2')) {
       const visionCandidate = imageDataUrl
         ? this.detectedOllama.find((m) => /vision|llava|vl|minicpm/i.test(m))
@@ -110,31 +179,59 @@ export class IntelligenceRouter {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               model: targetModel,
-              stream: false,
+              stream: Boolean(onToken),
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: fullUser, ...(b64 ? { images: [b64] } : {}) },
               ],
             }),
-            signal: AbortSignal.timeout(24000),
+            signal: AbortSignal.timeout(28000),
           });
           if (res.ok) {
-            const j = await res.json();
-            const text = j.message?.content?.trim();
-            if (text) return { text, backend: `ollama:${targetModel}` };
+            if (onToken && res.body) {
+              const reader = res.body.getReader();
+              const decoder = new TextDecoder();
+              let buf = '';
+              let full = '';
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const lines = buf.split('\n');
+                buf = lines.pop() || '';
+                for (const line of lines) {
+                  if (!line.trim()) continue;
+                  try {
+                    const j = JSON.parse(line);
+                    const delta = j.message?.content || '';
+                    if (delta) {
+                      full += delta;
+                      onToken(delta, full);
+                    }
+                  } catch { /* ignore partial */ }
+                }
+              }
+              if (full.trim()) return { text: full.trim(), backend: `ollama:${targetModel}` };
+            } else {
+              const j = await res.json();
+              const text = j.message?.content?.trim();
+              if (text) {
+                onToken?.(text, text);
+                return { text, backend: `ollama:${targetModel}` };
+              }
+            }
           }
         } catch { /* fall through cleanly */ }
       }
     }
 
     // 3. Built-in Zero-Dependency Bilingual Autonomous Synthesizer
-    return {
-      text: this.#synthesizeBuiltin({ prompt, lang, toolResults, memoryHits, imageDataUrl }),
-      backend: 'majoris-core-v2',
-    };
+    const text = this.#synthesizeBuiltin({ prompt, lang, toolResults, memoryHits, imageDataUrl, activeArtifact });
+    onToken?.(text, text);
+    return { text, backend: 'majoris-core-v2' };
   }
 
-  #synthesizeBuiltin({ prompt, lang, toolResults, memoryHits, imageDataUrl }) {
+  #synthesizeBuiltin({ prompt, lang, toolResults, memoryHits, imageDataUrl, activeArtifact }) {
     const fr = lang === 'fr';
     const parts = [];
 
@@ -148,8 +245,15 @@ export class IntelligenceRouter {
         const diskStr = d.disk ? (fr ? `, disque ${d.disk.used}/${d.disk.size} (${d.disk.pct})` : `, disk ${d.disk.used}/${d.disk.size} (${d.disk.pct})`) : '';
         parts.push(
           fr
-            ? `Télémétrie locale sur ${d.hostname} (${d.platform}) : ${d.cpuCores} cœurs CPU (charge ${d.loadAvg1m}), RAM ${d.memoryUsedGB}/${d.memoryTotalGB} Go (${d.memoryPct}%)${diskStr}, actif depuis ${d.uptimeMinutes} min.`
-            : `Host telemetry on ${d.hostname} (${d.platform}): ${d.cpuCores} CPU cores (load ${d.loadAvg1m}), RAM ${d.memoryUsedGB}/${d.memoryTotalGB} GB (${d.memoryPct}%)${diskStr}, uptime ${d.uptimeMinutes} min.`
+            ? `Télémétrie locale sur ${d.hostname} (${d.platform}) : CPU ${d.cpuPct ?? 0}% (${d.cpuCores} cœurs, charge ${d.loadAvg1m}), RAM ${d.memoryUsedGB}/${d.memoryTotalGB} Go (${d.memoryPct}%)${diskStr}, actif depuis ${d.uptimeMinutes} min.`
+            : `Host telemetry on ${d.hostname} (${d.platform}): CPU ${d.cpuPct ?? 0}% (${d.cpuCores} cores, load ${d.loadAvg1m}), RAM ${d.memoryUsedGB}/${d.memoryTotalGB} GB (${d.memoryPct}%)${diskStr}, uptime ${d.uptimeMinutes} min.`
+        );
+      } else if (r.tool === 'live.weather') {
+        const forecastLine = (d.forecast || []).map((f) => `${f.date}: ${f.minC}°/${f.maxC}°C`).join(' · ');
+        parts.push(
+          fr
+            ? `**Météo — ${d.city}${d.country ? `, ${d.country}` : ''}**\n\n- **Actuellement :** ${d.tempC}°C (ressenti ${d.feelsC}°C) — ${d.condition}\n- **Vent :** ${d.windKmh} km/h · **Humidité :** ${d.humidityPct}%\n${forecastLine ? `- **Prévisions 3 jours :** ${forecastLine}` : ''}`
+            : `**Weather — ${d.city}${d.country ? `, ${d.country}` : ''}**\n\n- **Current:** ${d.tempC}°C (feels ${d.feelsC}°C) — ${d.condition}\n- **Wind:** ${d.windKmh} km/h · **Humidity:** ${d.humidityPct}%\n${forecastLine ? `- **3-day outlook:** ${forecastLine}` : ''}`
         );
       } else if (r.tool === 'sys.processes') {
         const top = (d.processes || []).slice(0, 4).map((p) => `${p.command} (${p.cpuPct}% CPU)`).join(', ');
@@ -283,6 +387,32 @@ export class IntelligenceRouter {
             : `**${d.missions.length} autonomous 24/7 mission(s)** registered in the local daemon.`
         );
       }
+    }
+
+    if (!parts.length && activeArtifact && activeArtifact.title) {
+      const a = activeArtifact;
+      const lines = [fr ? `**Analyse de « ${a.title} »** (${a.kind || 'source'})` : `**Analysis of "${a.title}"** (${a.kind || 'artifact'})`];
+      if (a.author) lines.push(fr ? `- **Source :** ${a.author}` : `- **Source:** ${a.author}`);
+      if (a.chapters?.length) {
+        lines.push(
+          fr
+            ? `- **Chapitres (${a.chapters.length}) :**\n${a.chapters.slice(0, 8).map((c) => `  - \`${c.time}\` ${c.label}`).join('\n')}`
+            : `- **Chapters (${a.chapters.length}):**\n${a.chapters.slice(0, 8).map((c) => `  - \`${c.time}\` ${c.label}`).join('\n')}`
+        );
+      }
+      const rawText = String(a.transcript || a.description || a.excerpt || '').replace(/\s+/g, ' ').trim();
+      if (rawText) {
+        const qWords = String(prompt || '').toLowerCase().split(/\W+/).filter((w) => w.length >= 3);
+        const sents = rawText.split(/(?<=[.!?])\s+/).filter((s) => s.length > 18);
+        const ranked = sents
+          .map((s, idx) => ({ s, idx, hits: qWords.filter((w) => s.toLowerCase().includes(w)).length }))
+          .sort((x, y) => (y.hits - x.hits) || (x.idx - y.idx))
+          .slice(0, 5)
+          .sort((x, y) => x.idx - y.idx)
+          .map((x) => x.s);
+        lines.push('', ranked.length ? ranked.join(' ') : rawText.slice(0, 850));
+      }
+      parts.push(lines.join('\n'));
     }
 
     if (!parts.length && imageDataUrl) {

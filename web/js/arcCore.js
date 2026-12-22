@@ -1,22 +1,24 @@
-// MAJORIS 2.0 — 60fps Volumetric Golden-Amber Holographic Neural Matrix Engine.
-// Iconic cinematic spatial aesthetic (Deep Obsidian Void + Liquid Holographic Gold/Amber + Optical Cyan accents):
-//   - 220-vertex 3D perspective-projected golden neural filament sphere with inner synaptic energy tendrils
-//   - Multi-layered holographic blueprint gimbal rings with precision azimuth ticks and sweeping optical scan arc
-//   - Organic voice-reactive acoustic aura flowing around the core in real time
-//   - Curved holographic orbital HUD readouts projected directly around the perimeter of the orb
-//   - Magnetic drag-to-core optical capture reticle for user-driven file/media transposition
+// MAJORIS 2.0 — Ultra-Performant 60–120fps Electric-Cyan Holographic Arc-Reactor Core Engine.
+// Iconic cinematic holographic HUD aesthetic (Deep Obsidian Void #01070f + Electric Cyan #00e5ff + Ice Blue #7df9ff):
+//   - Zero shadowBlur in hot loop, precomputed offscreen volumetric glow sprite, 140-vertex geodesic sphere
+//     with precomputed static edge pairs (~75x faster than O(N^2)), and precomputed 120-tick trig lookup tables.
+//   - 4 counter-rotating mechanical segmented arc rings with precision notches & micro-gaps.
+//   - 72-bar symmetrical radial voice equalizer reacting live to microphone / neural speech FFT.
+//   - Inner 8-segment rotating Arc-Reactor turbine aperture + luminous plasma heart.
+//   - Orbital 45° tactical callout leader lines displaying live CPU/RAM, FPS/latency, brain, voice, memory.
+//   - Magnetic drag-to-core optical tether beam & download/load progress gauge.
 
 const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
 
-// Cohesive mature palette: Holographic Gold/Amber primary + Optical Cyan telemetry accents (zero rainbow RGB!)
 const STATE_MODES = {
-  idle:        { core: [245, 166, 35],  bright: [255, 224, 150], optic: [114, 200, 255], speed: 0.72, energy: 0.24 },
-  listening:   { core: [114, 200, 255], bright: [224, 246, 255], optic: [245, 180, 68],  speed: 1.45, energy: 0.72 },
-  thinking:    { core: [255, 184, 56],  bright: [255, 242, 204], optic: [255, 152, 32],  speed: 2.10, energy: 0.85 },
-  speaking:    { core: [255, 178, 48],  bright: [255, 238, 192], optic: [130, 212, 255], speed: 1.55, energy: 0.78 },
-  transposing: { core: [255, 204, 102], bright: [255, 250, 235], optic: [114, 200, 255], speed: 2.45, energy: 0.94 },
-  loading:     { core: [114, 200, 255], bright: [255, 224, 150], optic: [245, 166, 35],  speed: 1.90, energy: 0.75 },
-  mission:     { core: [228, 158, 48],  bright: [255, 218, 148], optic: [114, 200, 255], speed: 1.15, energy: 0.50 },
+  idle:        { core: [0, 229, 255],   bright: [200, 248, 255], accent: [56, 189, 248],  speed: 0.78, energy: 0.28 },
+  listening:   { core: [56, 232, 255],  bright: [235, 252, 255], accent: [46, 242, 165],  speed: 1.55, energy: 0.78 },
+  thinking:    { core: [0, 229, 255],   bright: [255, 226, 178], accent: [255, 159, 46],  speed: 2.25, energy: 0.88 },
+  speaking:    { core: [0, 238, 255],   bright: [232, 251, 255], accent: [125, 249, 255], speed: 1.65, energy: 0.82 },
+  transposing: { core: [110, 245, 255], bright: [255, 255, 255], accent: [255, 170, 60],  speed: 2.55, energy: 0.96 },
+  loading:     { core: [0, 210, 255],   bright: [220, 250, 255], accent: [46, 242, 165],  speed: 1.95, energy: 0.74 },
+  mission:     { core: [0, 212, 245],   bright: [205, 246, 255], accent: [46, 242, 165],  speed: 1.25, energy: 0.56 },
 };
 
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -24,7 +26,7 @@ function lerp(a, b, t) { return a + (b - a) * t; }
 export class HolographicArcCore {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
     this.mode = 'idle';
     this.time = 0;
     this.dpr = 1;
@@ -32,54 +34,116 @@ export class HolographicArcCore {
     this.h = 0;
     this.cx = 0;
     this.cy = 0;
-    this.baseR = 138;
+    this.baseR = 136;
+    this.paused = false;
 
     this.colCore = [...STATE_MODES.idle.core];
     this.colBright = [...STATE_MODES.idle.bright];
-    this.colOptic = [...STATE_MODES.idle.optic];
-    this.speed = 0.72;
-    this.energy = 0.24;
+    this.colAccent = [...STATE_MODES.idle.accent];
+    this.speed = STATE_MODES.idle.speed;
+    this.energy = STATE_MODES.idle.energy;
+
     this.dropHover = 0;
-    this.loadProgress = 0; // 0..1 when loading local WebGPU/WASM neural brain or neural voice
+    this._dropGoal = 0;
+    this.loadProgress = 0;
+    this.loadLabel = '';
     this.pointer = { x: 0, y: 0 };
+    this.tether = { x: 0, y: 0, active: false, alpha: 0 };
     this.audioLevel = 0;
-    this.spectrum = new Float32Array(96);
+    this.spectrum = new Float32Array(72);
     this.ripples = [];
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // 220-point 3D volumetric golden neural lattice (outer shell + inner synaptic layer)
-    this.spherePts = [];
-    const N = 220;
+    // Live performance telemetry (EMA)
+    this.fps = 60;
+    this.frameMs = 1.2;
+
+    // Live HUD callout data synced from main orchestrator
+    this.hudData = {
+      cpuPct: 0,
+      ramPct: 0,
+      brain: 'LIVE KNOWLEDGE',
+      voice: 'OS NATURAL',
+      latencyMs: 0,
+      memNodes: 0,
+    };
+
+    // Precompute 120-tick trig lookup table
+    this._tickCount = 120;
+    this._tickCos = new Float32Array(this._tickCount);
+    this._tickSin = new Float32Array(this._tickCount);
+    for (let i = 0; i < this._tickCount; i++) {
+      const a = (i / this._tickCount) * TAU - Math.PI / 2;
+      this._tickCos[i] = Math.cos(a);
+      this._tickSin[i] = Math.sin(a);
+    }
+
+    // Precompute 140-vertex Fibonacci geodesic sphere + static edge pairs (no O(N^2) per frame!)
+    const N = 140;
     const golden = Math.PI * (3 - Math.sqrt(5));
+    this.spherePts = [];
     for (let i = 0; i < N; i++) {
       const y = 1 - (i / (N - 1)) * 2;
       const r = Math.sqrt(Math.max(0, 1 - y * y));
       const theta = golden * i;
-      const shell = i % 4 === 0 ? 0.56 : 1.0; // inner + outer synaptic density
       this.spherePts.push({
-        x: Math.cos(theta) * r * shell,
-        y: y * shell,
-        z: Math.sin(theta) * r * shell,
-        inner: shell < 1,
+        x: Math.cos(theta) * r,
+        y,
+        z: Math.sin(theta) * r,
         pulse: Math.random() * TAU,
       });
     }
+    this.edges = [];
+    const maxEdge2 = 0.42 * 0.42;
+    for (let i = 0; i < N; i++) {
+      const a = this.spherePts[i];
+      for (let j = i + 1; j < N; j++) {
+        const b = this.spherePts[j];
+        const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        if (dx * dx + dy * dy + dz * dz < maxEdge2) {
+          this.edges.push([i, j]);
+        }
+      }
+    }
+    this._projX = new Float32Array(N);
+    this._projY = new Float32Array(N);
+    this._projZ = new Float32Array(N);
+    this._projP = new Float32Array(N);
 
-    // Floating warm golden micro-sparks around the spatial field
-    this.sparks = Array.from({ length: 84 }, (_, i) => ({
+    // Subtle cyan spatial micro-particles (sparse, cinematic — never chaotic)
+    this.sparks = Array.from({ length: 48 }, (_, i) => ({
       angle: Math.random() * TAU,
-      dist: 0.75 + Math.random() * 2.0,
-      speed: (0.018 + Math.random() * 0.052) * (i % 2 ? 1 : -1),
-      size: 0.7 + Math.random() * 1.35,
+      dist: 1.55 + Math.random() * 1.4,
+      speed: (0.015 + Math.random() * 0.04) * (i % 2 ? 1 : -1),
+      size: 0.7 + Math.random() * 1.1,
       phase: Math.random() * TAU,
-      optic: i % 5 === 0,
     }));
 
+    // Offscreen glow sprite & hex backdrop buffer
+    this._glowCanvas = document.createElement('canvas');
     this.resize();
+
     this._onResize = () => this.resize();
-    window.addEventListener('resize', this._onResize);
+    window.addEventListener('resize', this._onResize, { passive: true });
     this._last = performance.now();
     this._raf = requestAnimationFrame((t) => this.#tick(t));
+  }
+
+  #buildGlowSprite() {
+    const size = Math.max(256, Math.min(720, Math.round(this.baseR * 4.4)));
+    this._glowCanvas.width = size;
+    this._glowCanvas.height = size;
+    const gctx = this._glowCanvas.getContext('2d');
+    const c = size / 2;
+    const grad = gctx.createRadialGradient(c, c, size * 0.01, c, c, c);
+    grad.addColorStop(0, 'rgba(220, 252, 255, 0.34)');
+    grad.addColorStop(0.16, 'rgba(0, 229, 255, 0.24)');
+    grad.addColorStop(0.36, 'rgba(0, 175, 225, 0.09)');
+    grad.addColorStop(0.68, 'rgba(0, 100, 160, 0.025)');
+    grad.addColorStop(1, 'rgba(1, 7, 15, 0)');
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, size, size);
+    this._glowSize = size;
   }
 
   resize() {
@@ -88,24 +152,57 @@ export class HolographicArcCore {
     this.h = window.innerHeight;
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
-    // Offset subtly left on wide desktops so the live written dialogue pane sits comfortably on the right
-    this.cx = this.w >= 1120 ? this.w * 0.36 : this.w * 0.5;
-    this.cy = this.w >= 1120 ? this.h * 0.49 : this.h * 0.32;
-    this.baseR = this.w >= 1120
-      ? Math.max(108, Math.min(168, Math.min(this.w, this.h) * 0.195))
-      : Math.max(66, Math.min(116, Math.min(this.w, this.h) * 0.145));
+
+    if (this.w >= 1180) {
+      // Exact balanced center between left tactical rail (288px) and right dialogue HUD
+      const leftRailEdge = 288;
+      const rightPanelW = 20 + Math.min(416, this.w * 0.31);
+      const openW = Math.max(360, this.w - leftRailEdge - rightPanelW);
+      this.cx = Math.round(leftRailEdge + openW * 0.5);
+      this.cy = Math.round(this.h * 0.465);
+      this.baseR = Math.max(106, Math.min(158, Math.min(openW * 0.245, this.h * 0.195)));
+    } else {
+      this.cx = Math.round(this.w * 0.5);
+      this.cy = Math.round(this.h * 0.31);
+      this.baseR = Math.max(66, Math.min(108, Math.min(this.w, this.h) * 0.145));
+    }
+    this.#buildGlowSprite();
   }
 
   setMode(mode) {
     if (STATE_MODES[mode]) this.mode = mode;
   }
 
-  setLoadProgress(fraction = 0) {
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (this.paused) {
+      this.#draw(0);
+    } else {
+      this._last = performance.now();
+    }
+  }
+
+  setHudData(patch = {}) {
+    Object.assign(this.hudData, patch);
+  }
+
+  getPerfStats() {
+    return { fps: Math.round(this.fps), frameMs: Number(this.frameMs.toFixed(2)) };
+  }
+
+  setLoadProgress(fraction = 0, label = '') {
     this.loadProgress = Math.max(0, Math.min(1, Number(fraction) || 0));
+    this.loadLabel = label;
   }
 
   setDropTarget(active) {
     this._dropGoal = active ? 1 : 0;
+  }
+
+  setDragTether(x, y, active) {
+    this.tether.x = x;
+    this.tether.y = y;
+    this.tether.active = Boolean(active);
   }
 
   setPointer(x, y) {
@@ -119,19 +216,19 @@ export class HolographicArcCore {
       const step = Math.max(1, Math.floor(bins.length / this.spectrum.length));
       for (let i = 0; i < this.spectrum.length; i++) {
         const v = (bins[Math.min(bins.length - 1, i * step)] || 0) / 255;
-        this.spectrum[i] = lerp(this.spectrum[i], v, 0.38);
+        this.spectrum[i] = lerp(this.spectrum[i], v, 0.42);
       }
     }
   }
 
-  pulseShockwave(colorRgb = [245, 166, 35], count = 2) {
+  pulseShockwave(colorRgb = [0, 229, 255], count = 2) {
     for (let i = 0; i < count; i++) {
       this.ripples.push({
-        r: this.baseR * (0.76 + i * 0.16),
-        maxR: Math.max(this.w, this.h) * 0.58,
-        alpha: 0.62 - i * 0.18,
-        color: i === 0 ? colorRgb : [114, 200, 255],
-        speed: 360 + i * 120,
+        r: this.baseR * (0.82 + i * 0.14),
+        maxR: Math.max(this.w, this.h) * 0.52,
+        alpha: 0.68 - i * 0.2,
+        color: i === 0 ? colorRgb : this.colBright,
+        speed: 420 + i * 140,
       });
     }
   }
@@ -141,306 +238,457 @@ export class HolographicArcCore {
   }
 
   #rgb(arr, alpha = 1) {
-    return `rgba(${Math.round(arr[0])},${Math.round(arr[1])},${Math.round(arr[2])},${alpha})`;
+    return `rgba(${arr[0] | 0},${arr[1] | 0},${arr[2] | 0},${alpha})`;
   }
 
   #tick(now) {
     this._raf = requestAnimationFrame((t) => this.#tick(t));
-    if (document.hidden) { this._last = now; return; }
-    const dt = Math.min(0.05, (now - this._last) / 1000);
+    if (document.hidden || this.paused) {
+      this._last = now;
+      return;
+    }
+    const rawDt = now - this._last;
+    const dt = Math.min(0.05, rawDt / 1000);
     this._last = now;
+    if (rawDt > 1) {
+      this.fps = lerp(this.fps, Math.min(144, 1000 / rawDt), 0.08);
+    }
 
+    const t0 = performance.now();
     const prof = STATE_MODES[this.mode] || STATE_MODES.idle;
-    const ease = 1 - Math.exp(-dt * 4.0);
+    const ease = 1 - Math.exp(-dt * 4.5);
     for (let i = 0; i < 3; i++) {
       this.colCore[i] = lerp(this.colCore[i], prof.core[i], ease);
       this.colBright[i] = lerp(this.colBright[i], prof.bright[i], ease);
-      this.colOptic[i] = lerp(this.colOptic[i], prof.optic[i], ease);
+      this.colAccent[i] = lerp(this.colAccent[i], prof.accent[i], ease);
     }
     this.speed = lerp(this.speed, prof.speed, ease);
-    this.energy = lerp(this.energy, Math.min(1, prof.energy + this.audioLevel * 0.65), ease);
-    this.dropHover = lerp(this.dropHover, this._dropGoal || 0, 1 - Math.exp(-dt * 10));
+    this.energy = lerp(this.energy, Math.min(1, prof.energy + this.audioLevel * 0.68), ease);
+    this.dropHover = lerp(this.dropHover, this._dropGoal, 1 - Math.exp(-dt * 12));
+    this.tether.alpha = lerp(this.tether.alpha, this.tether.active ? 1 : 0, 1 - Math.exp(-dt * 12));
 
-    const motionScale = this.reducedMotion ? 0.1 : 1;
+    const motionScale = this.reducedMotion ? 0.08 : 1;
     this.time += dt * this.speed * motionScale;
 
     if (this.audioLevel < 0.015) {
-      for (let i = 0; i < this.spectrum.length; i++) {
-        const a = (i / this.spectrum.length) * TAU;
-        const wave =
-          0.11 +
-          this.energy * 0.32 * (0.5 + 0.5 * Math.sin(a * 5 + this.time * 2.1)) +
-          this.energy * 0.20 * (0.5 + 0.5 * Math.cos(a * 8 - this.time * 3.0));
-        this.spectrum[i] = lerp(this.spectrum[i], wave, 0.16);
+      for (let i = 0; i < 72; i++) {
+        const a = (i / 72) * TAU;
+        const sym = Math.abs(Math.sin(a * 3 + this.time * 1.9)) * 0.24 +
+                    Math.abs(Math.cos(a * 6 - this.time * 2.7)) * 0.14;
+        const target = 0.08 + sym * (0.45 + this.energy * 0.9);
+        this.spectrum[i] = lerp(this.spectrum[i], target, 0.18);
       }
     }
 
     this.#draw(dt);
+    const drawDur = performance.now() - t0;
+    this.frameMs = lerp(this.frameMs, drawDur, 0.1);
+  }
+
+  #drawArcSegs(ctx, cx, cy, r, rot, segments, color, width, alpha) {
+    ctx.strokeStyle = this.#rgb(color, alpha);
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (let i = 0; i < segments.length; i += 2) {
+      const a0 = segments[i] * DEG + rot;
+      const a1 = segments[i + 1] * DEG + rot;
+      ctx.moveTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r);
+      ctx.arc(cx, cy, r, a0, a1);
+    }
+    ctx.stroke();
   }
 
   #draw(dt) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 1. Deep Obsidian Space Void with warm volumetric golden core illumination
-    ctx.fillStyle = '#020306';
+    // 1. Deep obsidian space backdrop (#01070f)
+    ctx.fillStyle = '#01070f';
     ctx.fillRect(0, 0, this.w, this.h);
 
-    const cx = this.cx + this.pointer.x * 16;
-    const cy = this.cy + this.pointer.y * 12;
-    const R = this.baseR * (1 + this.dropHover * 0.12 + this.audioLevel * 0.075);
+    const cx = this.cx + this.pointer.x * 12;
+    const cy = this.cy + this.pointer.y * 10;
+    const R = this.baseR * (1 + this.dropHover * 0.09 + this.audioLevel * 0.055);
+    const t = this.time;
 
-    const glow = ctx.createRadialGradient(cx, cy, R * 0.04, cx, cy, Math.max(this.w, this.h) * 0.56);
-    glow.addColorStop(0, this.#rgb(this.colCore, 0.22 + this.energy * 0.14));
-    glow.addColorStop(0.24, this.#rgb(this.colCore, 0.085));
-    glow.addColorStop(0.52, this.#rgb(this.colOptic, 0.032));
-    glow.addColorStop(1, 'rgba(2, 3, 6, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, this.w, this.h);
+    // 2. Single-blit offscreen volumetric cyan halo (zero per-frame gradient allocation!)
+    const gSize = this._glowSize * (1 + this.energy * 0.18);
+    ctx.drawImage(this._glowCanvas, cx - gSize / 2, cy - gSize / 2, gSize, gSize);
 
-    // 2. Holographic Spatial Coordinate Grid & Concentric Range Circles
-    ctx.save();
-    ctx.strokeStyle = 'rgba(245, 166, 35, 0.052)';
+    // 3. Subtle concentric range circles & crosshair ticks
     ctx.lineWidth = 1;
-    for (let k = 1; k <= 3; k++) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, R * (1.36 + k * 0.72), 0, TAU);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(114, 200, 255, 0.04)';
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.055)';
     ctx.beginPath();
-    ctx.moveTo(0, cy); ctx.lineTo(this.w, cy);
-    ctx.moveTo(cx, 0); ctx.lineTo(cx, this.h);
+    ctx.arc(cx, cy, R * 1.66, 0, TAU);
+    ctx.moveTo(cx + R * 2.02, cy);
+    ctx.arc(cx, cy, R * 2.02, 0, TAU);
+    ctx.moveTo(cx - R * 2.15, cy); ctx.lineTo(cx - R * 1.56, cy);
+    ctx.moveTo(cx + R * 1.56, cy); ctx.lineTo(cx + R * 2.15, cy);
+    ctx.moveTo(cx, cy - R * 1.92); ctx.lineTo(cx, cy - R * 1.56);
+    ctx.moveTo(cx, cy + R * 1.56); ctx.lineTo(cx, cy + R * 1.92);
     ctx.stroke();
 
-    // Precision 90-tick Golden Holographic Azimuth Dial
-    const dialR = R * 1.44;
-    for (let i = 0; i < 90; i++) {
-      const a = (i / 90) * TAU - Math.PI / 2 + this.time * 0.04;
-      const major = i % 15 === 0;
-      const mid = i % 5 === 0;
-      const len = major ? 11 : mid ? 6 : 3;
-      ctx.strokeStyle = major
-        ? this.#rgb(this.colBright, 0.45)
-        : mid
-          ? this.#rgb(this.colCore, 0.24)
-          : 'rgba(245, 166, 35, 0.09)';
-      ctx.lineWidth = major ? 1.3 : 0.75;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * (dialR - len), cy + Math.sin(a) * (dialR - len));
-      ctx.lineTo(cx + Math.cos(a) * dialR, cy + Math.sin(a) * dialR);
-      ctx.stroke();
-    }
-
-    // Sweeping Optical Scanner Wedge
-    const scanAngle = this.time * 0.7;
-    const scanGrad = ctx.createConicGradient(scanAngle, cx, cy);
-    scanGrad.addColorStop(0, this.#rgb(this.colCore, 0.14));
-    scanGrad.addColorStop(0.11, this.#rgb(this.colCore, 0));
-    scanGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = scanGrad;
+    // Rotating subtle hex reticle ring behind core
+    ctx.strokeStyle = this.#rgb(this.colCore, 0.08 + this.energy * 0.05);
     ctx.beginPath();
-    ctx.arc(cx, cy, R * 1.42, 0, TAU);
-    ctx.fill();
-
-    // Curved Holographic Telemetry Brackets Hugging the Core
-    ctx.lineWidth = 1.6;
-    const bracketR = R * 1.56;
-    for (const [start, end, col] of [
-      [-0.65, -0.18, this.colCore],
-      [0.18, 0.65, this.colOptic],
-      [Math.PI - 0.65, Math.PI - 0.18, this.colCore],
-      [Math.PI + 0.18, Math.PI + 0.65, this.colOptic],
-    ]) {
-      ctx.strokeStyle = this.#rgb(col, 0.34);
-      ctx.beginPath();
-      ctx.arc(cx, cy, bracketR, start, end);
-      ctx.stroke();
+    const hexR = R * 1.62;
+    for (let i = 0; i <= 6; i++) {
+      const a = (i / 6) * TAU + t * 0.05;
+      const hx = cx + Math.cos(a) * hexR;
+      const hy = cy + Math.sin(a) * hexR;
+      if (i === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
     }
+    ctx.stroke();
 
-    // Live Model / Voice Download Progress Arc (when loading Qwen2.5 or Neural Voice)
-    if (this.loadProgress > 0.005 && this.loadProgress < 0.999) {
-      ctx.strokeStyle = this.#rgb(this.colOptic, 0.9);
-      ctx.lineWidth = 3;
+    // 4. Sweeping radar scan fan (drawn with layered translucent wedges — zero GC!)
+    const scanA = t * 0.85;
+    for (let s = 0; s < 6; s++) {
+      const a0 = scanA - s * 0.085;
+      const a1 = scanA - (s + 1) * 0.085;
+      ctx.fillStyle = this.#rgb(this.colCore, 0.032 * (1 - s / 6));
       ctx.beginPath();
-      ctx.arc(cx, cy, R * 1.49, -Math.PI / 2, -Math.PI / 2 + TAU * this.loadProgress);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 3. Ambient Floating Golden & Optical Micro-Sparks
-    for (const p of this.sparks) {
-      p.angle += p.speed * dt * (this.reducedMotion ? 0.1 : 1);
-      const rad = R * (1.05 + p.dist * 1.35);
-      const px = cx + Math.cos(p.angle) * rad * 1.28;
-      const py = cy + Math.sin(p.angle) * rad * 0.82;
-      const tw = 0.22 + 0.78 * (0.5 + 0.5 * Math.sin(this.time * 1.8 + p.phase));
-      ctx.fillStyle = this.#rgb(p.optic ? this.colOptic : this.colBright, tw * 0.36);
-      ctx.beginPath();
-      ctx.arc(px, py, p.size, 0, TAU);
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, R * 1.44, a1, a0);
+      ctx.closePath();
       ctx.fill();
     }
+    ctx.strokeStyle = this.#rgb(this.colBright, 0.42);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(scanA) * R * 0.78, cy + Math.sin(scanA) * R * 0.78);
+    ctx.lineTo(cx + Math.cos(scanA) * R * 1.46, cy + Math.sin(scanA) * R * 1.46);
+    ctx.stroke();
 
-    // 4. Expanding Optical Ripples
-    for (let i = this.ripples.length - 1; i >= 0; i--) {
-      const sw = this.ripples[i];
-      sw.r += sw.speed * dt;
-      sw.alpha = Math.max(0, 1 - sw.r / sw.maxR) * 0.55;
-      if (sw.alpha <= 0.008) { this.ripples.splice(i, 1); continue; }
-      ctx.strokeStyle = this.#rgb(sw.color, sw.alpha);
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(cx, cy, sw.r, 0, TAU);
-      ctx.stroke();
+    // 5. Outer 120-tick precision azimuth compass dial (precomputed cos/sin)
+    const dialR = R * 1.47;
+    const dialRot = t * 0.04;
+    const cd = Math.cos(dialRot), sd = Math.sin(dialRot);
+    ctx.beginPath();
+    for (let i = 0; i < this._tickCount; i++) {
+      if (i % 10 === 0) continue;
+      const bx = this._tickCos[i], by = this._tickSin[i];
+      const rx = bx * cd - by * sd;
+      const ry = bx * sd + by * cd;
+      const len = i % 5 === 0 ? 7 : 3;
+      ctx.moveTo(cx + rx * (dialR - len), cy + ry * (dialR - len));
+      ctx.lineTo(cx + rx * dialR, cy + ry * dialR);
+    }
+    ctx.strokeStyle = this.#rgb(this.colCore, 0.28);
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let i = 0; i < this._tickCount; i += 10) {
+      const bx = this._tickCos[i], by = this._tickSin[i];
+      const rx = bx * cd - by * sd;
+      const ry = bx * sd + by * cd;
+      ctx.moveTo(cx + rx * (dialR - 12), cy + ry * (dialR - 12));
+      ctx.lineTo(cx + rx * (dialR + 2), cy + ry * (dialR + 2));
+    }
+    ctx.strokeStyle = this.#rgb(this.colBright, 0.68);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Cardinal degree readouts
+    ctx.font = '500 9px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = this.#rgb(this.colBright, 0.56);
+    for (const deg of [0, 90, 180, 270]) {
+      const a = deg * DEG - Math.PI / 2;
+      const lx = cx + Math.cos(a) * (dialR + 14);
+      const ly = cy + Math.sin(a) * (dialR + 14);
+      ctx.fillText(String(deg).padStart(3, '0') + '°', lx, ly);
     }
 
-    // 5. Dual Voice-Reactive Harmonic Acoustic Waveforms Wrapping the Sphere
-    const waveR = R * 1.18;
-    ctx.save();
-    for (let layer = 0; layer < 2; layer++) {
-      ctx.beginPath();
-      const mult = layer === 0 ? 1.0 : 0.62;
-      const phase = layer * 0.7;
-      for (let i = 0; i <= this.spectrum.length; i++) {
-        const idx = i % this.spectrum.length;
-        const a = (idx / this.spectrum.length) * TAU - Math.PI / 2 + phase;
-        const amp = this.spectrum[idx] * R * 0.26 * mult;
-        const r = waveR + amp * Math.sin(idx * 0.45 + this.time * 2.4) + (layer === 0 ? 5 : -5);
-        const x = cx + Math.cos(a) * r;
-        const y = cy + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      ctx.strokeStyle = layer === 0
-        ? this.#rgb(this.colCore, 0.48 + this.energy * 0.38)
-        : this.#rgb(this.colOptic, 0.24 + this.energy * 0.24);
-      ctx.lineWidth = layer === 0 ? 1.5 : 0.9;
-      ctx.stroke();
+    // 6. Signature Counter-Rotating Mechanical Segmented Arc-Reactor Rings (two-pass glow, zero shadowBlur!)
+    const outerSegs = [8, 62, 74, 118, 134, 172, 188, 242, 256, 304, 318, 352];
+    const midSegs = [0, 48, 64, 110, 148, 208, 224, 294, 310, 344];
+    const accentSegs = [15, 78, 195, 258];
+    const innerSegs = [0, 28, 45, 73, 90, 118, 135, 163, 180, 208, 225, 253, 270, 298, 315, 343];
+
+    // Ring A (R * 1.33) — thick segmented armor arc
+    this.#drawArcSegs(ctx, cx, cy, R * 1.33, t * 0.24, outerSegs, this.colCore, 6.5, 0.14);
+    this.#drawArcSegs(ctx, cx, cy, R * 1.33, t * 0.24, outerSegs, this.colCore, 2.2, 0.72 + this.energy * 0.2);
+
+    // Ring B (R * 1.24) — thin hairline dashed precision rail
+    this.#drawArcSegs(ctx, cx, cy, R * 1.24, -t * 0.18, midSegs, this.colBright, 1.0, 0.45);
+
+    // Ring C (R * 1.06) — fast tactical accent arc (amber on thinking, emerald on listening, cyan idle)
+    this.#drawArcSegs(ctx, cx, cy, R * 1.06, -t * 0.62, accentSegs, this.colAccent, 7.5, 0.16);
+    this.#drawArcSegs(ctx, cx, cy, R * 1.06, -t * 0.62, accentSegs, this.colAccent, 2.8, 0.85);
+
+    // Ring D (R * 0.94) — high-density rotating mechanical bezel
+    this.#drawArcSegs(ctx, cx, cy, R * 0.94, t * 0.42, midSegs, this.colCore, 4.5, 0.15);
+    this.#drawArcSegs(ctx, cx, cy, R * 0.94, t * 0.42, midSegs, this.colBright, 1.6, 0.78);
+
+    // Ring E (R * 0.78) — inner reactor collar
+    this.#drawArcSegs(ctx, cx, cy, R * 0.78, -t * 0.95, innerSegs, this.colCore, 2.0, 0.58);
+
+    // 7. 72-Bar Symmetrical Radial Voice / Energy Equalizer
+    const eqBase = R * 1.11;
+    const eqMax = R * (0.14 + this.audioLevel * 0.16);
+    ctx.beginPath();
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * TAU - Math.PI / 2;
+      const v = this.spectrum[i];
+      const len = 3 + v * eqMax;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ctx.moveTo(cx + ca * eqBase, cy + sa * eqBase);
+      ctx.lineTo(cx + ca * (eqBase + len), cy + sa * (eqBase + len));
     }
-    ctx.restore();
+    ctx.strokeStyle = this.#rgb(this.colBright, 0.52 + this.energy * 0.35);
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
 
-    // 6. Four Precision Counter-Rotating 3D Holographic Gimbal Rings (Liquid Gold + Optical Cyan)
-    const rings = [
-      { rad: R * 1.08, tiltX: 0.56, tiltY: 0.26, rot: this.time * 0.55,  col: this.colCore,   alpha: 0.52, dash: [48, 16, 8, 16], width: 1.55 },
-      { rad: R * 0.98, tiltX: -0.72, tiltY: 0.48, rot: -this.time * 0.75, col: this.colBright, alpha: 0.40, dash: [30, 14],        width: 1.2  },
-      { rad: R * 1.26, tiltX: 0.20, tiltY: -0.36, rot: this.time * 0.28,  col: this.colOptic,  alpha: 0.34, dash: [8, 12],         width: 1.05 },
-      { rad: R * 0.84, tiltX: 1.04, tiltY: -0.45, rot: -this.time * 1.05, col: this.colCore,   alpha: 0.36, dash: [22, 10],        width: 1.0  },
-    ];
-    for (const rg of rings) this.#drawTiltedRing(ctx, cx, cy, rg);
-
-    // 7. 220-Vertex Living Volumetric 3D Golden Neural Core
-    const ay = this.time * 0.42 + this.pointer.x * 0.75;
-    const ax = this.time * 0.22 + this.pointer.y * 0.55;
+    // 8. Precomputed 140-vertex 3D Geodesic Synaptic Mesh (fast flat-typed-array projection!)
+    const ay = t * 0.44 + this.pointer.x * 0.75;
+    const ax = t * 0.24 + this.pointer.y * 0.55;
     const cosY = Math.cos(ay), sinY = Math.sin(ay);
     const cosX = Math.cos(ax), sinX = Math.sin(ax);
-    const coreR = R * 0.72;
+    const coreR = R * 0.65;
 
-    const proj = this.spherePts.map((pt) => {
-      const breathe = 1 + 0.045 * Math.sin(this.time * 2.5 + pt.pulse) * (0.4 + this.energy);
+    for (let i = 0; i < this.spherePts.length; i++) {
+      const pt = this.spherePts[i];
+      const breathe = 1 + 0.03 * Math.sin(t * 2.4 + pt.pulse) * (0.4 + this.energy);
       const x0 = pt.x * breathe, y0 = pt.y * breathe, z0 = pt.z * breathe;
       const x1 = x0 * cosY + z0 * sinY;
       const z1 = -x0 * sinY + z0 * cosY;
       const y2 = y0 * cosX - z1 * sinX;
       const z2 = y0 * sinX + z1 * cosX;
-      const persp = 2.7 / (2.7 - z2 * 0.65);
-      return {
-        sx: cx + x1 * coreR * persp,
-        sy: cy + y2 * coreR * persp,
-        z: z2,
-        persp,
-        inner: pt.inner,
-      };
-    });
+      const persp = 2.8 / (2.8 - z2 * 0.62);
+      this._projX[i] = cx + x1 * coreR * persp;
+      this._projY[i] = cy + y2 * coreR * persp;
+      this._projZ[i] = z2;
+      this._projP[i] = persp;
+    }
 
-    // Luminous Golden Synaptic Filaments
-    ctx.lineWidth = 0.72;
-    const maxDist2 = (coreR * 0.34) ** 2;
-    for (let i = 0; i < proj.length; i++) {
-      const a = proj[i];
-      if (a.z < -0.22) continue;
-      for (let j = i + 1; j < proj.length; j++) {
-        const b = proj[j];
-        if (b.z < -0.22) continue;
-        const d2 = (a.sx - b.sx) ** 2 + (a.sy - b.sy) ** 2;
-        if (d2 < maxDist2) {
-          const depthAlpha = Math.max(0, (a.z + b.z + 1.1) / 3.2) * (0.26 + this.energy * 0.32);
-          ctx.strokeStyle = this.#rgb(a.inner ? this.colBright : this.colCore, depthAlpha);
-          ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(b.sx, b.sy);
-          ctx.stroke();
-        }
+    // Two batched draw calls for ALL geodesic edges (back vs front hemisphere)
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    for (let k = 0; k < this.edges.length; k++) {
+      const [i, j] = this.edges[k];
+      if (this._projZ[i] + this._projZ[j] < 0) {
+        ctx.moveTo(this._projX[i], this._projY[i]);
+        ctx.lineTo(this._projX[j], this._projY[j]);
       }
     }
+    ctx.strokeStyle = this.#rgb(this.colCore, 0.14);
+    ctx.stroke();
 
-    // Glowing Volumetric Golden Nodes
-    for (const pt of proj) {
-      const depth = (pt.z + 1) * 0.5;
-      ctx.fillStyle = this.#rgb(pt.inner ? this.colBright : this.colCore, 0.2 + depth * 0.8);
-      ctx.beginPath();
-      ctx.arc(pt.sx, pt.sy, (0.85 + depth * (pt.inner ? 1.8 : 1.35)) * pt.persp, 0, TAU);
-      ctx.fill();
-    }
-
-    // Radiant Volumetric Golden Heart Singularity
-    const heart = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 0.68);
-    heart.addColorStop(0, 'rgba(255, 252, 238, 0.96)');
-    heart.addColorStop(0.20, this.#rgb(this.colBright, 0.78));
-    heart.addColorStop(0.48, this.#rgb(this.colCore, 0.32));
-    heart.addColorStop(1, 'rgba(2, 3, 6, 0)');
-    ctx.fillStyle = heart;
     ctx.beginPath();
-    ctx.arc(cx, cy, coreR * 0.68, 0, TAU);
+    for (let k = 0; k < this.edges.length; k++) {
+      const [i, j] = this.edges[k];
+      if (this._projZ[i] + this._projZ[j] >= 0) {
+        ctx.moveTo(this._projX[i], this._projY[i]);
+        ctx.lineTo(this._projX[j], this._projY[j]);
+      }
+    }
+    ctx.strokeStyle = this.#rgb(this.colBright, 0.34 + this.energy * 0.24);
+    ctx.stroke();
+
+    // Glowing synaptic nodes
+    ctx.fillStyle = this.#rgb(this.colBright, 0.72);
+    ctx.beginPath();
+    for (let i = 0; i < this.spherePts.length; i++) {
+      if (this._projZ[i] < -0.15) continue;
+      const nr = (1.0 + (this._projZ[i] + 1) * 0.55) * this._projP[i];
+      ctx.moveTo(this._projX[i] + nr, this._projY[i]);
+      ctx.arc(this._projX[i], this._projY[i], nr, 0, TAU);
+    }
     ctx.fill();
 
-    // 8. Magnetic Drop-To-Core Optical Capture Reticle
-    if (this.dropHover > 0.02) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 210, 125, ${0.88 * this.dropHover})`;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([12, 8]);
+    // 9. Inner 8-Blade Arc-Reactor Turbine Aperture + Plasma Heart
+    ctx.strokeStyle = this.#rgb(this.colBright, 0.85);
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.34, 0, TAU);
+    ctx.stroke();
+
+    // Solid thick glowing outer plasma ring inside reactor
+    ctx.strokeStyle = this.#rgb(this.colCore, 0.26);
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.34, 0, TAU);
+    ctx.stroke();
+
+    // 8 turbine coils
+    const turbRot = t * 0.55;
+    ctx.strokeStyle = this.#rgb(this.colBright, 0.82);
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + turbRot;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ctx.moveTo(cx + ca * R * 0.21, cy + sa * R * 0.21);
+      ctx.lineTo(cx + ca * R * 0.39, cy + sa * R * 0.39);
+    }
+    ctx.stroke();
+
+    // Inner bright plasma core
+    const pulse = 1 + 0.08 * Math.sin(t * 4.2) + this.audioLevel * 0.16;
+    ctx.fillStyle = this.#rgb(this.colCore, 0.34);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.21 * pulse, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = this.#rgb(this.colBright, 0.92);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.115 * pulse, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.055 * pulse, 0, TAU);
+    ctx.fill();
+
+    // 10. Ambient floating cyan particles
+    ctx.fillStyle = this.#rgb(this.colBright, 0.32);
+    ctx.beginPath();
+    for (let i = 0; i < this.sparks.length; i++) {
+      const p = this.sparks[i];
+      p.angle += p.speed * dt * (this.reducedMotion ? 0.1 : 1);
+      const rad = R * p.dist;
+      const px = cx + Math.cos(p.angle) * rad * 1.18;
+      const py = cy + Math.sin(p.angle) * rad * 0.88;
+      ctx.moveTo(px + p.size, py);
+      ctx.arc(px, py, p.size, 0, TAU);
+    }
+    ctx.fill();
+
+    // 11. Expanding optical shockwave ripples
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      const sw = this.ripples[i];
+      sw.r += sw.speed * dt;
+      sw.alpha = Math.max(0, 1 - sw.r / sw.maxR) * 0.62;
+      if (sw.alpha <= 0.01) { this.ripples.splice(i, 1); continue; }
+      ctx.strokeStyle = this.#rgb(sw.color, sw.alpha);
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(cx, cy, R * 1.56, this.time * 1.8, this.time * 1.8 + TAU);
+      ctx.arc(cx, cy, sw.r, 0, TAU);
+      ctx.stroke();
+    }
+
+    // 12. Live Download / Neural Load Progress Arc
+    if (this.loadProgress > 0.005 && this.loadProgress < 0.999) {
+      const pR = R * 1.56;
+      ctx.strokeStyle = 'rgba(46, 242, 165, 0.2)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pR, 0, TAU);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#2ef2a5';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pR, -Math.PI / 2, -Math.PI / 2 + TAU * this.loadProgress);
+      ctx.stroke();
+
+      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#2ef2a5';
+      ctx.fillText(this.loadLabel || `LOADING ${Math.round(this.loadProgress * 100)}%`, cx, cy + pR + 18);
+    }
+
+    // 13. Orbital 45° Tactical Callout Leader Lines (Desktop only — zero clutter!)
+    if (this.w >= 1180 && R >= 104) {
+      this.#drawCallouts(ctx, cx, cy, R);
+    }
+
+    // 14. Magnetic Drag-to-Core Optical Tether Beam
+    if (this.tether.alpha > 0.02) {
+      ctx.save();
+      ctx.strokeStyle = this.#rgb(this.colBright, 0.72 * this.tether.alpha);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(this.tether.x, this.tether.y);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(this.tether.x, this.tether.y, 12, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
 
+    // 15. Drop-onto-core targeting reticle
+    if (this.dropHover > 0.02) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(125, 249, 255, ${0.9 * this.dropHover})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([14, 8]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.58, t * 1.6, t * 1.6 + TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.font = '600 10.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = `rgba(255, 236, 194, ${0.95 * this.dropHover})`;
-      ctx.fillText('DROP ONTO CORE TO TRANSPOSE & INTERROGATE', cx, cy + R * 1.74);
+      ctx.fillStyle = `rgba(232, 251, 255, ${0.95 * this.dropHover})`;
+      ctx.fillText('LOCK ONTO CORE TO TRANSPOSE', cx, cy + R * 1.78);
       ctx.restore();
     }
   }
 
-  #drawTiltedRing(ctx, cx, cy, rg) {
-    const segs = 80;
-    const cosTx = Math.cos(rg.tiltX), sinTx = Math.sin(rg.tiltX);
-    const cosTy = Math.cos(rg.tiltY), sinTy = Math.sin(rg.tiltY);
+  #drawCallouts(ctx, cx, cy, R) {
+    const d = this.hudData;
+    const callouts = [
+      {
+        angle: -140 * DEG,
+        dir: -1,
+        label: `CORE // ${this.mode.toUpperCase()}`,
+        sub: `CPU ${d.cpuPct}% · RAM ${d.ramPct}%`,
+      },
+      {
+        angle: -40 * DEG,
+        dir: 1,
+        label: `NEURAL // ${String(d.brain).slice(0, 14)}`,
+        sub: `${Math.round(this.fps)} FPS · ${d.latencyMs || 0}ms`,
+      },
+      {
+        angle: 140 * DEG,
+        dir: -1,
+        label: `AUDIO // ${String(d.voice).slice(0, 14)}`,
+        sub: this.audioLevel > 0.04 ? 'SIGNAL ACTIVE' : 'MONITORING',
+      },
+      {
+        angle: 40 * DEG,
+        dir: 1,
+        label: `MEMORY // ${d.memNodes} NODES`,
+        sub: 'GLASS-BOX TRACE',
+      },
+    ];
 
-    ctx.save();
-    ctx.strokeStyle = this.#rgb(rg.col, rg.alpha + this.energy * 0.25);
-    ctx.lineWidth = rg.width;
-    ctx.setLineDash(rg.dash);
-    ctx.shadowColor = this.#rgb(rg.col, 0.55);
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
+    ctx.lineWidth = 1;
+    for (const c of callouts) {
+      const sx = cx + Math.cos(c.angle) * (R * 1.48);
+      const sy = cy + Math.sin(c.angle) * (R * 1.48);
+      const isTop = c.angle < 0;
+      const ex = sx + c.dir * 22;
+      const ey = sy + (isTop ? -26 : 26);
+      const hx = ex + c.dir * 108;
 
-    for (let i = 0; i <= segs; i++) {
-      const a = (i / segs) * TAU + rg.rot;
-      const x = Math.cos(a) * rg.rad;
-      const y = Math.sin(a) * rg.rad;
-      const y1 = y * cosTx;
-      const z1 = y * sinTx;
-      const x2 = x * cosTy + z1 * sinTy;
-      const z2 = -x * sinTy + z1 * cosTy;
-      const persp = 3.4 / (3.4 - z2 / rg.rad);
-      const sx = cx + x2 * persp;
-      const sy = cy + y1 * persp;
-      if (i === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
+      ctx.strokeStyle = this.#rgb(this.colCore, 0.48);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.lineTo(hx, ey);
+      ctx.stroke();
+
+      ctx.fillStyle = this.#rgb(this.colBright, 0.92);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.2, 0, TAU);
+      ctx.fill();
+
+      const tx = ex + c.dir * 6;
+      ctx.textAlign = c.dir > 0 ? 'left' : 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      ctx.fillStyle = this.#rgb(this.colBright, 0.92);
+      ctx.fillText(c.label, tx, ey - 3);
+      ctx.textBaseline = 'top';
+      ctx.font = '400 8.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = this.#rgb(this.colCore, 0.72);
+      ctx.fillText(c.sub, tx, ey + 4);
     }
-    ctx.stroke();
-    ctx.restore();
   }
 }

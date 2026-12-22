@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <title>MAJORIS 2.0 — Autonomous Local Spatial Intelligence OS</title>
-  <meta name="description" content="MAJORIS 2.0: Local-first autonomous spatial intelligence OS. Volumetric golden holographic neural core, real on-device Qwen 2.5 WebGPU/WASM LLM, human Piper/Kokoro neural voice (EN/FR), live streaming Markdown dialogue, user-driven YouTube/video/file X-Ray transposition, Live Vision, 22 local OS tools, MCP server, and 24/7 daemon.">
-  <meta name="theme-color" content="#020306">
+  <title>MAJORIS 2.0 — Autonomous Cyan Holographic AI OS</title>
+  <meta name="description" content="MAJORIS 2.0: Ultra-performant electric-cyan holographic Arc-Reactor AI OS. Live 3-zone telemetry & Glass-Box transparency, streaming Qwen 2.5 WebGPU/WASM LLM, automatic OPFS-cached Piper human neural voice (EN/FR), user-driven X-Ray transposition, Live Vision, 23 local OS tools, MCP server, and 24/7 daemon.">
+  <meta name="theme-color" content="#01070f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="MAJORIS 2.0">
-  <meta property="og:title" content="MAJORIS 2.0 — Autonomous Local Spatial Intelligence OS">
-  <meta property="og:description" content="Volumetric golden holographic spatial OS with real on-device WebGPU LLM (Qwen 2.5), human neural voice (Piper/Kokoro EN & FR), permanent streaming Markdown dialogue, user-driven X-Ray transposition, 22 local OS tools, and MCP bridge.">
+  <meta property="og:title" content="MAJORIS 2.0 — Autonomous Cyan Holographic AI OS">
+  <meta property="og:description" content="Ultra-performant electric-cyan Arc-Reactor HUD with live telemetry gauges, streaming on-device Qwen 2.5 LLM, automatic Piper/Kokoro human neural voice (EN & FR), X-Ray transposition, 23 local OS tools, and MCP bridge.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/preview-core.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -20,18 +20,25 @@
   <link rel="apple-touch-icon" href="web/icons/icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Rajdhani:wght@500;600;700&display=swap">
   <link rel="stylesheet" href="web/css/majoris.css">
   <script type="module" src="web/js/main.js"></script>
 </head>
 <body data-core-mode="idle">
-  <!-- Full-Viewport 60fps Volumetric Golden-Amber Holographic Neural Matrix -->
-  <canvas id="arc-canvas" aria-label="MAJORIS 2.0 interactive 3D volumetric neural core. Drag your own videos, YouTube links, or local files onto the core to transpose them."></canvas>
+  <!-- Full-Viewport 60-120fps Electric-Cyan Arc-Reactor Holographic Canvas -->
+  <canvas id="arc-canvas" aria-label="MAJORIS 2.0 interactive holographic arc core. Drag your own videos, YouTube links, or local files onto the core to transpose them."></canvas>
 
-  <!-- Spatial Stage for User-Driven Floating Holographic Artifact Windows -->
+  <!-- Subtle Cinematic Scanlines & Viewport Corner Reticle Framing -->
+  <div class="hud-scanlines" aria-hidden="true"></div>
+  <div class="hud-frame" aria-hidden="true">
+    <span class="hf-tl"></span><span class="hf-tr"></span>
+    <span class="hf-bl"></span><span class="hf-br"></span>
+  </div>
+
+  <!-- Spatial Stage for User-Driven Floating Cyan X-Ray Windows -->
   <div id="spatial-stage" class="spatial-stage" aria-live="polite"></div>
 
-  <!-- Top Minimal Holographic Command Bar -->
+  <!-- Top Angular Holographic Command Bar -->
   <header class="hud-top">
     <div class="hud-brand">
       <div class="brand-mark" aria-hidden="true"></div>
@@ -39,6 +46,7 @@
         <h1 class="hud-logo">MAJORIS <span>2.0</span></h1>
         <div class="hud-sub">
           <span id="core-status" class="core-status">CORE STANDBY</span>
+          <span id="hud-clock" class="hud-clock">--:--:--</span>
           <span id="daemon-pill" class="status-pill">STANDALONE LOCAL PWA</span>
         </div>
       </div>
@@ -47,7 +55,7 @@
     <nav class="hud-dock" role="toolbar" aria-label="Majoris modules">
       <button type="button" class="hud-tab" data-open-drawer="glassbox" aria-pressed="false">Glass-Box</button>
       <button type="button" class="hud-tab" data-open-drawer="brain" aria-pressed="false">Local AI</button>
-      <button type="button" class="hud-tab" data-open-drawer="voice" aria-pressed="false">Human Voice</button>
+      <button type="button" class="hud-tab" data-open-drawer="voice" aria-pressed="false">Voice</button>
       <button type="button" class="hud-tab" data-open-drawer="workflows" aria-pressed="false">Playbooks</button>
       <button type="button" class="hud-tab" data-open-drawer="missions" aria-pressed="false">24/7</button>
       <button type="button" class="hud-tab" data-open-drawer="memory" aria-pressed="false">Memory</button>
@@ -67,21 +75,94 @@
         <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
         <button type="button" class="lang-btn" data-lang="fr" aria-pressed="false">FR</button>
       </div>
+      <button type="button" id="btn-motion" class="icon-btn" title="Pause or resume holographic core animation">Pause</button>
       <button type="button" id="btn-mute" class="icon-btn" aria-label="Toggle voice output" aria-pressed="true" title="Toggle voice playback">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.8a9 9 0 0 1 0 12.4"/></svg>
       </button>
-      <button type="button" id="btn-install-pwa" class="icon-btn icon-btn--gold" title="Install Majoris 2.0 on Desktop, Android, or iPhone">Install</button>
+      <button type="button" id="btn-install-pwa" class="icon-btn icon-btn--cyan" title="Install Majoris 2.0 on Desktop, Android, or iPhone">Install</button>
     </div>
   </header>
 
-  <!-- PERMANENT VISIBLE HOLOGRAPHIC WRITTEN DIALOGUE STREAM (Live Streaming Markdown!) -->
+  <!-- LEFT TACTICAL HUD RAIL (Desktop >= 1180px): Circular Gauges + Neural/Audio Scope + Live Glass-Box Trace -->
+  <aside id="tactical-hud" class="tactical-hud" aria-label="Live system telemetry and Glass-Box transparency">
+    <section class="tac-panel">
+      <header class="tac-head">
+        <span>SYS // TELEMETRY</span>
+        <span id="tel-tools" class="tac-badge">23 TOOLS</span>
+      </header>
+      <div class="gauge-row">
+        <div class="gauge">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="g-bg" cx="32" cy="32" r="26"/>
+            <circle id="gauge-cpu" class="g-fg" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"/>
+          </svg>
+          <div class="g-val"><strong id="gauge-cpu-txt">0%</strong><span>CPU</span></div>
+        </div>
+        <div class="gauge">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="g-bg" cx="32" cy="32" r="26"/>
+            <circle id="gauge-ram" class="g-fg g-fg--ice" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"/>
+          </svg>
+          <div class="g-val"><strong id="gauge-ram-txt">0%</strong><span>RAM</span></div>
+        </div>
+        <div class="gauge">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="g-bg" cx="32" cy="32" r="26"/>
+            <circle id="gauge-fps" class="g-fg g-fg--jade" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="28"/>
+          </svg>
+          <div class="g-val"><strong id="gauge-fps-txt">60</strong><span>FPS</span></div>
+        </div>
+      </div>
+      <div class="tac-kv">
+        <span>HOST</span><strong id="tel-host">LOCAL PWA</strong>
+        <span>MEMORY</span><strong id="tel-mem">0 NODES</strong>
+        <span>MCP BRIDGE</span><strong>/api/mcp</strong>
+      </div>
+    </section>
+
+    <section class="tac-panel">
+      <header class="tac-head">
+        <span>NEURAL // AUDIO</span>
+        <span id="tel-perf" class="tac-badge">1.0ms</span>
+      </header>
+      <div class="tac-kv">
+        <span>BRAIN</span><strong id="tel-brain">LIVE KNOWLEDGE</strong>
+        <span>VOICE</span><strong id="tel-voice">OS NATURAL</strong>
+      </div>
+      <canvas id="mini-scope" class="mini-scope" width="236" height="36" aria-label="Live acoustic waveform"></canvas>
+      <div class="tac-actions">
+        <button type="button" id="btn-side-llm" class="tac-btn">⚡ Local AI</button>
+        <button type="button" id="btn-side-voice" class="tac-btn">◉ Voice Studio</button>
+      </div>
+    </section>
+
+    <section class="tac-panel tac-panel--trace">
+      <header class="tac-head">
+        <span>GLASS-BOX // TRACE</span>
+        <button type="button" id="btn-expand-trace" class="msg__mini">Expand</button>
+      </header>
+      <div id="hud-trace-live" class="hud-trace-live" aria-live="polite"></div>
+    </section>
+  </aside>
+
+  <!-- Compact Mobile/Tablet Telemetry Strip (<= 1179px) -->
+  <div id="mobile-telemetry-bar" class="mobile-telemetry-bar" aria-label="Live compact telemetry">
+    <span>CPU <strong id="m-cpu">0%</strong></span>
+    <span>RAM <strong id="m-ram">0%</strong></span>
+    <span>FPS <strong id="m-fps">60</strong></span>
+    <span class="m-hide">BRAIN <strong id="m-brain">LIVE</strong></span>
+    <span>VOICE <strong id="m-voice">AUTO</strong></span>
+  </div>
+
+  <!-- RIGHT PERMANENT STREAMING MARKDOWN DIALOGUE HUD -->
   <section id="dialogue-hud" class="dialogue-hud" aria-label="Live Majoris written dialogue">
     <header class="dialogue-head">
       <div class="dialogue-title">
         <span class="dialogue-dot"></span>
-        <span>NEURAL DIALOGUE STREAM</span>
+        <span>NEURAL DIALOGUE // STREAM</span>
       </div>
       <div class="dialogue-actions">
+        <span id="dialogue-metrics" class="dialogue-metrics">READY</span>
         <button type="button" id="btn-export-md" class="msg__mini" title="Export written session as Markdown">Export .md</button>
         <button type="button" id="btn-clear-chat" class="msg__mini" title="Clear dialogue feed">Clear</button>
       </div>
@@ -91,18 +172,13 @@
       <span id="engine-status-text">Brain: <strong>Live Knowledge</strong> · Voice: <strong id="banner-voice">OS Natural</strong></span>
       <div class="engine-btns">
         <button type="button" id="btn-quick-llm" class="msg__mini" title="Download and run Qwen 2.5 locally on your GPU/CPU (100% offline, zero API key)">⚡ Load Local AI</button>
-        <button type="button" id="btn-quick-voice" class="msg__mini" title="Download Piper Neural Human Voice (EN/FR, 100% local in browser, zero API key)">◉ Human Voice</button>
+        <button type="button" id="btn-quick-voice" class="msg__mini" title="Download Piper Neural Human Voice (EN/FR, OPFS cached, zero API key)">◉ Human Voice</button>
+        <button type="button" id="btn-stop-gen" class="msg__mini msg__mini--warn" hidden title="Stop current generation">■ Stop</button>
       </div>
     </div>
 
     <div id="chat-stream" class="chat-stream" aria-live="polite"></div>
   </section>
-
-  <!-- Discreet Orbital Telemetry Under the 3D Golden Core -->
-  <div class="telemetry-rail" aria-hidden="true">
-    <div>HOST <strong id="tel-host">LOCAL PWA</strong> · TOOLS <strong id="tel-tools">22 READY</strong> · MCP <strong>/api/mcp</strong></div>
-    <div>BRAIN <strong id="tel-brain">LIVE KNOWLEDGE</strong> · VOICE <strong id="tel-voice">OS NATURAL</strong> · MEMORY <strong id="tel-mem">0 NODES</strong></div>
-  </div>
 
   <!-- Bottom Floating Holographic Command Bar -->
   <footer class="hud-bottom">
@@ -112,9 +188,9 @@
         <span class="chip-dot"></span>Drop / Open File
         <input id="file-input" type="file" multiple class="sr-only">
       </label>
-      <button type="button" id="chip-vision" class="holo-chip holo-chip--optic"><span class="chip-dot"></span>Live Vision</button>
-      <button type="button" id="chip-brain" class="holo-chip holo-chip--optic"><span class="chip-dot"></span>Local Neural AI</button>
-      <button type="button" id="chip-voice" class="holo-chip"><span class="chip-dot"></span>Human Voice</button>
+      <button type="button" id="chip-vision" class="holo-chip"><span class="chip-dot"></span>Live Vision</button>
+      <button type="button" id="chip-brain" class="holo-chip"><span class="chip-dot"></span>Local Neural AI</button>
+      <button type="button" id="chip-voice" class="holo-chip holo-chip--jade"><span class="chip-dot"></span>Human Voice</button>
       <button type="button" id="chip-audit" class="holo-chip holo-chip--jade"><span class="chip-dot"></span>System Audit</button>
     </div>
 
@@ -123,7 +199,7 @@
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
       </button>
       <label for="cmd-input" class="sr-only">Ask Majoris anything in English or French, paste a link, or run a command</label>
-      <input id="cmd-input" type="text" placeholder="Ask Majoris anything in English or French, paste your URL, or press ⌘K…" enterkeyhint="send">
+      <input id="cmd-input" type="text" placeholder="Ask Majoris anything (EN/FR), weather, FX, sha256, py:, paste URL, or press ⌘K…" enterkeyhint="send">
       <label class="wake-toggle" title="Continuous hands-free wake-word ('Hey Majoris ...')">
         <input id="chk-wake" type="checkbox">
         <span>Wake</span>
@@ -139,7 +215,7 @@
       <h2>Glass-Box Live Trace</h2>
       <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">Complete live visibility into intent parsing, memory recall, tool calls, execution latency, MCP calls, and 24/7 cycles.</p>
+    <p class="drawer__sub">Complete live visibility into intent parsing, memory recall, parallel tool calls, streaming latency, MCP invocations, and 24/7 cycles.</p>
     <div id="glassbox-stream" class="gb-stream"></div>
   </aside>
 
@@ -149,7 +225,7 @@
       <h2>Local Neural Brain</h2>
       <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">Run a real open-weight Large Language Model 100% locally inside your browser (WebGPU GPU or universal WASM CPU) — zero API keys, zero cloud, cached offline after first download.</p>
+    <p class="drawer__sub">Run a real open-weight Large Language Model 100% locally inside your browser (WebGPU GPU or universal WASM CPU with live TextStreamer) — zero API keys, cached offline after first download.</p>
     <form id="brain-form" class="drawer-form">
       <label>On-Device Neural Model
         <select id="cfg-browser-model"></select>
@@ -169,17 +245,22 @@
       <h2>Human Neural Voice Studio</h2>
       <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">Eliminate robotic browser voices completely. Activate on-device <strong>Piper Neural WASM</strong> (real human EN &amp; FR voices, ~60 MB cached offline) or <strong>Kokoro-82M ONNX</strong> with zero API keys — or connect local Kokoro, OpenAI HD, or ElevenLabs.</p>
+    <p class="drawer__sub">Natural human speech running 100% locally inside your browser via <strong>Piper VITS WASM</strong> (OPFS-cached offline, ~60 MB per voice) or <strong>Kokoro-82M ONNX</strong> — zero API keys, or connect local Kokoro/Piper, OpenAI HD, or ElevenLabs.</p>
 
     <div class="install-card">
-      <h3>One-Click On-Device Human Voice (Zero API Key)</h3>
+      <h3>One-Click On-Device Human Voices (Zero API Key)</h3>
       <div class="progress-bar"><div id="voice-progress-fill" class="progress-bar__fill"></div></div>
-      <p id="voice-progress-text" class="drawer__sub">Not loaded yet — click below to download real human neural voices directly into your browser.</p>
+      <p id="voice-progress-text" class="drawer__sub">Checking local OPFS cache…</p>
       <div class="msn-actions">
-        <button type="button" id="btn-enable-vits-fr" class="mini-btn mini-btn--primary">Load Human French (Siwis)</button>
-        <button type="button" id="btn-enable-vits-en" class="mini-btn mini-btn--primary">Load Human English (Alan UK)</button>
-        <button type="button" id="btn-enable-kokoro" class="mini-btn">Load Kokoro-82M (Studio EN)</button>
+        <button type="button" id="btn-enable-vits-en" class="mini-btn mini-btn--primary">English Male (Alan UK)</button>
+        <button type="button" id="btn-enable-vits-fr-m" class="mini-btn mini-btn--primary">French Male (Tom FR)</button>
+        <button type="button" id="btn-enable-vits-fr" class="mini-btn">French Female (Siwis FR)</button>
+        <button type="button" id="btn-enable-kokoro" class="mini-btn">Kokoro-82M (Studio EN)</button>
       </div>
+      <label class="inline-check">
+        <input id="chk-autowarm-voice" type="checkbox" checked>
+        <span>Auto-load human neural voice on startup (cached permanently)</span>
+      </label>
     </div>
 
     <form id="voice-form" class="drawer-form">
@@ -197,7 +278,7 @@
       <label>OS Fallback Voice Profile
         <select id="cfg-voice-select"><option value="">Auto-Select Highest Naturalness</option></select>
       </label>
-      <input id="cfg-voice-custom" type="text" placeholder="Optional Neural Voice ID (e.g. onyx, nova, bm_george, fr_FR-siwis-medium)">
+      <input id="cfg-voice-custom" type="text" placeholder="Optional Neural Voice ID (e.g. onyx, nova, bm_george, fr_FR-tom-medium)">
       <input id="cfg-tts-url" type="url" placeholder="Optional Local TTS Endpoint (e.g. http://127.0.0.1:8880)">
       <input id="cfg-tts-key" type="password" placeholder="Optional OpenAI / ElevenLabs Key (stored strictly locally)">
       <div class="drawer-form__row">
@@ -295,35 +376,31 @@
     </form>
   </aside>
 
-  <!-- MODAL 1: User-Driven Transpose URL / YouTube / Local Media Modal (Zero Random Videos!) -->
-  <div id="transpose-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Transpose your own URL or media">
-    <div class="modal-panel">
-      <div class="modal-body">
-        <div class="drawer__head">
-          <h2>Transpose Your Own Media or Link</h2>
-          <button type="button" id="btn-close-transpose" class="drawer-close" aria-label="Close">×</button>
-        </div>
-        <p class="drawer__sub">Paste <strong>your own</strong> YouTube URL, webpage, GitHub repository, or arXiv link — or drop any local video, audio, image, CSV, JSON, or code file directly onto the glowing core.</p>
-        <form id="transpose-form" class="drawer-form">
-          <input id="transpose-url-input" type="url" placeholder="https://www.youtube.com/watch?v=... or any webpage / GitHub / arXiv URL" required>
-          <div class="msn-actions">
-            <button type="submit" class="mini-btn mini-btn--primary">Transpose Into Core</button>
-            <label class="mini-btn">
-              Choose Local File (Video / Audio / Image / Code)
-              <input id="transpose-file-input" type="file" multiple class="sr-only">
-            </label>
-          </div>
-        </form>
+  <!-- NATIVE MODAL 1: User-Driven Transpose URL / YouTube / Local Media (Zero Random Videos!) -->
+  <dialog id="transpose-dialog" class="hud-dialog" closedby="any" aria-labelledby="transpose-title">
+    <div class="modal-body">
+      <div class="drawer__head">
+        <h1 id="transpose-title">Transpose Your Own Media or Link</h1>
+        <button type="button" id="btn-close-transpose" class="drawer-close" aria-label="Close">×</button>
       </div>
+      <p class="drawer__sub">Paste <strong>your own</strong> YouTube URL, webpage, GitHub repository, or arXiv link — or drop any local video, audio, image, CSV, JSON, or code file directly onto the cyan arc core.</p>
+      <form id="transpose-form" class="drawer-form">
+        <input id="transpose-url-input" type="url" autofocus placeholder="https://www.youtube.com/watch?v=... or any webpage / GitHub / arXiv URL" required>
+        <div class="msn-actions">
+          <button type="submit" class="mini-btn mini-btn--primary">Transpose Into Core</button>
+          <label class="mini-btn">
+            Choose Local File (Video / Audio / Image / Code)
+            <input id="transpose-file-input" type="file" multiple class="sr-only">
+          </label>
+        </div>
+      </form>
     </div>
-  </div>
+  </dialog>
 
-  <!-- MODAL 2: Command Palette (Cmd+K / Ctrl+K) -->
-  <div id="cmdk-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Majoris Command Palette">
-    <div class="modal-panel">
-      <input id="cmdk-input" class="cmdk-input" type="text" placeholder="Search commands, local AI, human voice, vision, playbooks…" autocomplete="off">
-      <div id="cmdk-list" class="cmdk-list"></div>
-    </div>
-  </div>
+  <!-- NATIVE MODAL 2: Command Palette (Cmd+K / Ctrl+K) -->
+  <dialog id="cmdk-dialog" class="hud-dialog" closedby="any" aria-label="Majoris Command Palette">
+    <input id="cmdk-input" class="cmdk-input" type="text" autofocus placeholder="Search commands, local AI, human voice, vision, weather, playbooks…" autocomplete="off">
+    <div id="cmdk-list" class="cmdk-list"></div>
+  </dialog>
 </body>
 </html>

@@ -2,14 +2,14 @@
 
 # MAJORIS 2.0
 
-### Autonomous Local-First Spatial Intelligence OS
+### Ultra-Performant Autonomous Cyan Holographic AI OS
 
-**Volumetric Golden-Amber 3D Holographic Core · Permanent Streaming Markdown Dialogue · Real On-Device Qwen 2.5 WebGPU/WASM LLM · On-Device Human Neural Voice (Piper VITS EN/FR & Kokoro-82M) · User-Driven Video/YouTube/File X-Ray Transposition · Live Vision · 22 Local OS Tools · MCP JSON-RPC 2.0 Server · 24/7 Daemon**
+**Electric-Cyan Arc-Reactor 3-Zone HUD (< 1 ms/frame) · Live CPU/RAM/FPS Gauges & Always-Visible Glass-Box Trace · NDJSON Token Streaming · On-Device Qwen 2.5 WebGPU/WASM LLM · Automatic OPFS-Cached Human Neural Voice (Piper EN/FR & Kokoro-82M) · User-Driven X-Ray Transposition · Live Vision · 23 Local OS Tools · MCP JSON-RPC 2.0 Server · 24/7 Daemon**
 
-[![Launch MAJORIS 2.0](https://img.shields.io/badge/LIVE_SPATIAL_PWA-Launch_Majoris_2.0-f5a623?style=for-the-badge&logo=googlechrome&logoColor=020306)](https://halifaabdourahmane93-wq.github.io/majoris-2/)
+[![Launch MAJORIS 2.0](https://img.shields.io/badge/LIVE_SPATIAL_PWA-Launch_Majoris_2.0-00e5ff?style=for-the-badge&logo=googlechrome&logoColor=01070f)](https://halifaabdourahmane93-wq.github.io/majoris-2/)
 [![CI & Pages](https://github.com/halifaabdourahmane93-wq/majoris-2/actions/workflows/ci-pages.yml/badge.svg)](https://github.com/halifaabdourahmane93-wq/majoris-2/actions/workflows/ci-pages.yml)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0_npm_packages-72c8ff?style=for-the-badge)](package.json)
-[![License: MIT](https://img.shields.io/badge/License-MIT-b5afa2?style=for-the-badge)](LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0_npm_packages-2ef2a5?style=for-the-badge)](package.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-7df9ff?style=for-the-badge)](LICENSE)
 
 </div>
 
@@ -18,25 +18,25 @@
 ## Live Interactive OS (Desktop, Android & iPhone)
 
 - **Launch directly in any browser (installable PWA):** **[https://halifaabdourahmane93-wq.github.io/majoris-2/](https://halifaabdourahmane93-wq.github.io/majoris-2/)**
-- **True 100% Local AI & Human Voice even without installing a backend:** click **⚡ Load Local AI** to run **Qwen 2.5 1.5B / Llama 3.2** directly on your GPU/CPU (WebGPU / WASM) and click **◉ Human Voice** to synthesize lifelike **Piper Neural (French & English)** or **Kokoro-82M** speech locally in your browser with zero API keys.
-- **Upgrade seamlessly to full OS control:** start the zero-dependency Node.js 22+ daemon on macOS, Linux, Windows, Docker, or Android Termux to unlock all **22 local OS tools**, local **Ollama (text + vision)**, **24/7 autonomous playbooks & webhooks**, and the **MCP JSON-RPC 2.0 server**.
+- **Automatic Local Human Voice & On-Device AI:** MAJORIS automatically caches and restores **Piper VITS Human Neural Voices** (`en_GB-alan-medium` British male, `fr_FR-tom-medium` French male, `fr_FR-siwis-medium` French female) inside browser **OPFS** with zero API keys, and streams **Qwen 2.5 1.5B / Llama 3.2** directly on your GPU/CPU via WebGPU or WASM `TextStreamer`.
+- **Full OS Control via Zero-Dependency Daemon:** Start the Node.js 22+ daemon on macOS, Linux, Windows, Docker, or Android Termux to unlock **23 local OS tools**, non-blocking **real-time CPU%/RAM telemetry (`GET /api/telemetry`)**, **NDJSON live streaming (`POST /api/agent/stream`)**, local **Ollama (text + vision)**, **24/7 autonomous playbooks & webhooks**, and the **MCP JSON-RPC 2.0 server**.
 
 <p align="center">
-  <img src="assets/preview-core.png" alt="MAJORIS 2.0 volumetric golden holographic neural core and permanent Markdown dialogue stream" width="100%">
+  <img src="assets/preview-core.png" alt="MAJORIS 2.0 electric-cyan holographic Arc-Reactor 3-zone HUD with live circular telemetry gauges, acoustic oscilloscope, Glass-Box trace, and streaming dialogue" width="100%">
 </p>
 
-### Permanent Streaming Written Dialogue · Local Code Sandbox · User-Driven Transposition
+### Live NDJSON Streaming · Spatial X-Ray Windows · Instant Zero-Key Utilities
 
-Every exchange renders live in structured **Markdown** beside the volumetric golden neural core (with per-message **Speak**, **Copy**, and **Export `.md`**). Drag **your own** YouTube link, local video (`.mp4`/`.webm`), audio, image, PDF, CSV, JSON, or source code onto the core — or open the **Transpose URL / YouTube** modal — to inspect its transparent **X-Ray data layer** and ask questions about it.
+Every exchange streams live in structured **Markdown** (headings, tables, lists, code blocks) with per-message **Speak**, **Copy**, **Stop**, latency/`tok/s` readouts, and **Export `.md`**. Drag **your own** YouTube URL, local video (`.mp4`/`.webm`), audio, image, CSV, JSON, or source code onto the cyan arc core to open an interactive **X-Ray window** with **adjustable glass opacity**, **2-finger pinch zoom**, and a **live optical tether beam** back to the core.
 
 <p align="center">
-  <img src="assets/preview-workspace.png" alt="MAJORIS 2.0 answering bilingual knowledge questions in Markdown while executing local Python code in a spatial X-Ray window" width="100%">
+  <img src="assets/preview-workspace.png" alt="MAJORIS 2.0 active workspace showing floating cyan Python sandbox X-Ray window, deduplicated Glass-Box trace rail, live CPU/RAM gauges, SHA-256 crypto, and bilingual Markdown responses" width="100%">
 </p>
 
 <details>
 <summary><strong>Preview Smartphone PWA Mode (iPhone &amp; Android 390×844)</strong></summary>
 <p align="center">
-  <img src="assets/preview-mobile.png" alt="MAJORIS 2.0 mobile spatial interface with golden 3D core and live Markdown dialogue" width="320">
+  <img src="assets/preview-mobile.png" alt="MAJORIS 2.0 mobile spatial interface with cyan Arc-Reactor core and live Markdown dialogue" width="320">
 </p>
 </details>
 
@@ -44,23 +44,29 @@ Every exchange renders live in structured **Markdown** beside the volumetric gol
 
 ## Core Engineering Pillars
 
-### 1. Real On-Device Local Neural Brain (Zero Server, Zero API Key)
-- **WebGPU Acceleration (`@mlc-ai/web-llm`)**: Runs **`Qwen2.5-1.5B-Instruct`** (fluent English & French), **`Llama-3.2-1B-Instruct`**, or **`Qwen2.5-0.5B-Instruct`** directly on your GPU with live token-by-token streaming and permanent local caching.
-- **Universal CPU/WASM Fallback (`@huggingface/transformers` v3)**: Automatically falls back to ONNX WASM on devices without WebGPU.
-- **Instant Live Knowledge Grounding**: Even before downloading model weights or connecting Ollama, open questions in English and French are automatically answered with live Wikipedia EN/FR + DuckDuckGo + arXiv citations and grounded TF-IDF Q&A over your transposed files.
-- **Full Local Ollama & BYOK Support**: Auto-detects local Ollama (`http://127.0.0.1:11434`, including vision models `llama3.2-vision`, `qwen2.5vl`, `llava`) and any OpenAI-compatible server (LM Studio, vLLM, LocalAI).
+### 1. Ultra-Performant Cyan Holographic Arc-Reactor HUD (< 1 ms/frame)
+- **Zero `shadowBlur` Hot Loop**: Precomputed offscreen volumetric glow sprite, 140-vertex Fibonacci geodesic sphere with precomputed static edge pairs, and 120-tick trigonometric lookup tables render smoothly at 60–120 FPS (~0.7–1.5 ms draw time).
+- **Symmetric 3-Zone Command Layout**:
+  - **Left Tactical Rail**: Circular SVG gauges for live **CPU%**, **RAM%**, and **FPS**, neural/audio telemetry, live acoustic mini-oscilloscope, and **always-visible deduplicated Glass-Box Trace** showing every `intent`, `memory`, `plan`, `tool.call`, `tool.result`, and `response`.
+  - **Center Arc-Reactor Core**: 5 counter-rotating mechanical segmented rings, 72-bar radial FFT equalizer, 8-blade turbine plasma heart, 4 orbital 45° tactical callout vectors, magnetic drag tether beam, and download progress ring.
+  - **Right Dialogue Stream**: Permanent translucent Markdown panel with live streaming cursor, latency / `tok/s` badge, **Stop** control, and **Export `.md`**.
+- **Accessible & Modern**: Native `<dialog>` modals with `closedby="any"` light-dismiss and `autofocus`, visible **Pause/Play** HUD motion toggle, `prefers-reduced-motion` support, and CSS containment (`contain: layout style paint`).
 
-### 2. Real Human Neural Voice Studio (Non-Synthetic EN & FR)
-- **On-Device Browser Piper VITS Neural WASM (`@diffusionstudio/vits-web`)**: Genuine human **French (`fr_FR-siwis-medium`)** and **English (`en_GB-alan-medium`)** neural speech running locally inside your browser on desktop, Android, and iPhone — zero API keys, cached offline after first load.
-- **On-Device Kokoro-82M Neural ONNX (`kokoro-js`)**: Lifelike open-weights studio English narration directly in the browser.
-- **Local Daemon & Studio Cloud Support**: Auto-probes local Kokoro/Piper HTTP TTS (`:8880`) and supports **ElevenLabs Multilingual v2** and **OpenAI HD (`tts-1-hd`)**.
-- Live Web Audio FFT analysis synchronizes the volumetric golden core's acoustic aura directly to the real spoken waveform.
+### 2. Automatic Persistent Human Neural Voice (EN & FR, Zero API Key)
+- **OPFS-Cached Piper VITS Neural WASM (`@diffusionstudio/vits-web`)**: Genuine human **British English (`en_GB-alan-medium`)**, **French Male (`fr_FR-tom-medium`)**, and **French Female (`fr_FR-siwis-medium`)** neural speech auto-restored from Origin Private File System on reload and silently warmed on startup.
+- **Sentence-Level Streaming Speech Queue**: Begins synthesizing and playing completed sentences immediately while tokens are still streaming.
+- **On-Device Kokoro-82M Neural ONNX (`kokoro-js`)**, local daemon Kokoro/Piper HTTP TTS (`:8880`), **ElevenLabs Multilingual v2**, and **OpenAI HD (`tts-1-hd`)**.
 
-### 3. 22 Native Local OS Tools, Live Vision, Playbooks & MCP Server
-- **Host & Dev Operations**: `sys.telemetry`, `sys.processes`, `fs.list`, `fs.read`, `fs.write`, `fs.search` (recursive grep), `git.status`, `git.log`, `code.run` (local **Python 3** & **Node.js** sandbox), `shell.exec`, `math.eval`.
-- **100% User-Driven Multimodal Transposition**: `media.transpose` for your own YouTube videos, local video/audio files, images (palette & luminance X-Ray), arXiv papers, GitHub repos, webpages, CSV numerical profiling, JSON schemas, and code symbol outlines.
-- **Live Screen & Camera Vision**: Capture your screen (`getDisplayMedia`) or phone/webcam (`getUserMedia`) into a spatial X-Ray frame and query local vision models about what is shown.
-- **Knowledge Vault, 24/7 Missions & MCP JSON-RPC 2.0**: Local Markdown vault (`~/.majoris/notes/`), persistent TF-IDF Memory Graph, 4 multi-step autonomous playbooks, 24/7 recurring background missions with outbound **Webhooks**, and a full **MCP JSON-RPC 2.0 endpoint (`POST /api/mcp`)** for Claude Desktop, Cursor, and VS Code.
+### 3. Streaming Local AI Brain & Instant Zero-Key Utilities
+- **On-Device WebGPU (`@mlc-ai/web-llm`) & Universal WASM `TextStreamer` (`@huggingface/transformers` v3)**: Runs **`Qwen2.5-1.5B-Instruct`**, **`Llama-3.2-1B-Instruct`**, or **`Qwen2.5-0.5B-Instruct`** locally with live `tok/s` tracking and instant abort.
+- **Local Daemon NDJSON Streaming (`POST /api/agent/stream`)**: Streams trace events and tokens live from **Ollama** (including vision models `llama3.2-vision`, `qwen2.5vl`, `llava`) or any OpenAI-compatible server, with 25-second cached probes and parallel read-only tool execution.
+- **Active Artifact Follow-Up Q&A**: Ask natural questions about any open transposed YouTube video, file, image, CSV, or code window (*"Summarize this video"*, *"Résume ce fichier"*).
+- **Zero-Key Instant Live Utilities**: **Open-Meteo Weather & 3-day outlook**, **World Clock** (40+ cities), **Frankfurter Live FX & scientific unit conversions**, **Web Crypto** (`uuid`, `password`, `sha256`, `base64`), plus live bilingual Wikipedia & arXiv grounding.
+
+### 4. 23 Native Local OS Tools, Playbooks, 24/7 Missions & MCP Server
+- **Host & Dev**: `sys.telemetry` (non-blocking CPU% deltas + cached disk), `sys.processes`, `fs.list`, `fs.read`, `fs.write`, `fs.search`, `git.status`, `git.log`, `code.run` (Python 3 & Node.js sandbox), `shell.exec`, `math.eval`, `live.weather`.
+- **Multimodal & Knowledge**: `media.transpose` (YouTube/arXiv/GitHub/web/local files), `web.search`, `notes.create`, `notes.list`, `memory.save`, `memory.search`, `memory.graph`, `workflow.list`, `workflow.run`, `mission.create`, `mission.list`.
+- **MCP JSON-RPC 2.0 Bridge (`POST /api/mcp`)** for Claude Desktop, Cursor, and VS Code.
 
 ---
 

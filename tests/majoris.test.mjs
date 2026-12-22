@@ -33,8 +33,8 @@ test('Persistent TF-IDF semantic memory stores, persists, and ranks bilingual EN
 test('Language detection, YouTube & arXiv ID extraction, and natural speech text cleaning', () => {
   assert.equal(detectLanguage('Bonjour, analyse cette vidéo et lance la télémétrie'), 'fr');
   assert.equal(detectLanguage('Inspect local CPU telemetry and schedule a mission'), 'en');
-  assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=zjkBMFhNj_g'), 'zjkBMFhNj_g');
-  assert.equal(extractYouTubeId('https://youtu.be/dQw4w9WgXcQ?t=12'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=AbCdEfGhIjK'), 'AbCdEfGhIjK');
+  assert.equal(extractYouTubeId('https://youtu.be/XyZ12345678?t=12'), 'XyZ12345678');
   assert.equal(extractArxivId('https://arxiv.org/abs/1706.03762'), '1706.03762');
   assert.equal(extractArxivId('https://arxiv.org/pdf/2303.08774v2'), '2303.08774v2');
 
@@ -67,7 +67,7 @@ test('24/7 MissionScheduler creates, persists, executes, toggles, and deletes au
   assert.equal(sched.remove(m.id), true);
 });
 
-test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, notes, knowledge graph, and bilingual ReAct plans', async () => {
+test('Live HTTP + SSE + NDJSON + MCP Daemon executes 23 tools, telemetry, streaming, artifact QA, workflows, and bilingual ReAct plans', async () => {
   const app = createMajorisServer({
     port: 0,
     host: '127.0.0.1',
@@ -79,13 +79,53 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
   const base = info.url;
 
   try {
-    // 1. Status & 18 tools verification
+    // 1. Status & 23 tools verification
     const status = await (await fetch(`${base}/api/status`)).json();
     assert.equal(status.online, true);
-    assert.ok(status.toolNames.length >= 18, `Expected >= 18 tools, got ${status.toolNames.length}`);
+    assert.ok(status.toolNames.length >= 23, `Expected >= 23 tools, got ${status.toolNames.length}`);
+    assert.ok(status.toolNames.includes('live.weather'));
     assert.equal(status.mcpEndpoint, '/api/mcp');
 
-    // 2. Bilingual EN math + FR memory + Local Code Sandbox execution
+    // 2. Fast non-blocking /api/telemetry (< 200ms)
+    const t0 = Date.now();
+    const telRes = await fetch(`${base}/api/telemetry`);
+    assert.equal(telRes.status, 200);
+    const tel = await telRes.json();
+    assert.ok(Date.now() - t0 < 200, 'Telemetry endpoint must respond rapidly');
+    assert.equal(typeof tel.telemetry.cpuPct, 'number');
+    assert.ok(tel.telemetry.cpuPct >= 0 && tel.telemetry.cpuPct <= 100);
+    assert.equal(typeof tel.telemetry.memoryPct, 'number');
+
+    // 3. Real NDJSON Streaming /api/agent/stream
+    const streamRes = await fetch(`${base}/api/agent/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'calc 7 * 6' }),
+    });
+    assert.equal(streamRes.status, 200);
+    const ndjsonLines = (await streamRes.text()).trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(ndjsonLines.some((f) => f.type === 'trace'));
+    const doneFrame = ndjsonLines.find((f) => f.type === 'done');
+    assert.ok(doneFrame && /42/.test(doneFrame.result.reply));
+
+    // 4. Active Transposed Artifact follow-up Q&A
+    const artRes = await (await fetch(`${base}/api/agent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: 'Summarize this video',
+        activeArtifact: {
+          kind: 'youtube',
+          title: 'Fusion Energy Breakthrough',
+          author: 'Science Lab',
+          transcript: 'Tokamak magnets confined plasma at 150 million degrees Celsius. Net energy gain was achieved during the pulse.',
+        },
+      }),
+    })).json();
+    assert.match(artRes.reply, /Fusion Energy Breakthrough/);
+    assert.match(artRes.reply, /Tokamak/i);
+
+    // 5. Bilingual EN math + FR memory + Local Code Sandbox execution
     const mathRes = await (await fetch(`${base}/api/agent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -93,12 +133,12 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
     })).json();
     assert.match(mathRes.reply, /148/);
 
-    const pyRes = await (await fetch(`${base}/api/agent`, {
+    const jsRes = await (await fetch(`${base}/api/agent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt: 'js: console.log(21 * 2)' }),
     })).json();
-    assert.match(pyRes.reply, /42/);
+    assert.match(jsRes.reply, /42/);
 
     const frMem = await (await fetch(`${base}/api/agent`, {
       method: 'POST',
@@ -108,7 +148,7 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
     assert.equal(frMem.lang, 'fr');
     assert.ok(frMem.toolResults.some((t) => t.tool === 'memory.save' && t.ok));
 
-    // 3. Markdown Notes Vault + Knowledge Graph
+    // 6. Markdown Notes Vault + Knowledge Graph
     const noteRes = await (await fetch(`${base}/api/agent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -119,7 +159,7 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
     const graph = await (await fetch(`${base}/api/memory/graph`)).json();
     assert.ok(graph.nodeCount >= 2);
 
-    // 4. Multi-step Autonomous Workflow Execution
+    // 7. Multi-step Autonomous Workflow Execution
     const wfRes = await (await fetch(`${base}/api/workflows/system-health-audit/run`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -127,7 +167,7 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
     })).json();
     assert.ok(wfRes.toolResults.some((t) => t.tool === 'workflow.run' && t.ok && t.output.stepsExecuted === 2));
 
-    // 5. MCP JSON-RPC 2.0 Protocol Verification (initialize, tools/list, tools/call)
+    // 8. MCP JSON-RPC 2.0 Protocol Verification (initialize, tools/list, tools/call)
     const mcpInit = await (await fetch(`${base}/api/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -140,7 +180,7 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
     })).json();
-    assert.ok(mcpList.result.tools.length >= 18);
+    assert.ok(mcpList.result.tools.length >= 23);
 
     const mcpCall = await (await fetch(`${base}/api/mcp`, {
       method: 'POST',
@@ -149,7 +189,7 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
     })).json();
     assert.match(mcpCall.result.content[0].text, /81/);
 
-    // 6. Neural TTS Status & Static HUD serving
+    // 9. Neural TTS Status & Static HUD serving + strict legacy-name check
     const ttsStatus = await (await fetch(`${base}/api/tts/status`)).json();
     assert.ok(ttsStatus.recommendedEngine);
 
@@ -158,7 +198,10 @@ test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, n
     const html = await htmlRes.text();
     assert.match(html, /MAJORIS/);
     const forbidden = new RegExp(['j', 'a', 'r', 'v', 'i', 's'].join(''), 'i');
-    assert.ok(!forbidden.test(html), 'Legacy naming must not appear in index.html');
+    for (const rel of ['index.html', 'web/css/majoris.css', 'web/js/arcCore.js', 'web/js/main.js', 'README.md']) {
+      const content = fs.readFileSync(path.resolve(rel), 'utf8');
+      assert.ok(!forbidden.test(content), `Legacy naming must not appear in ${rel}`);
+    }
   } finally {
     await app.stop();
   }

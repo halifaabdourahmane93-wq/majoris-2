@@ -11,23 +11,27 @@ export class NeuralVoiceEngine {
     this.openaiKey = config.openaiKey || process.env.OPENAI_API_KEY || '';
     this.elevenLabsKey = config.elevenLabsKey || process.env.ELEVENLABS_API_KEY || '';
     this.detectedLocal = false;
+    this._probeCache = null;
+    this._probeAt = 0;
   }
 
-  async probe() {
+  async probe({ force = false } = {}) {
+    const now = Date.now();
+    if (!force && this._probeCache && now - this._probeAt < 25_000) return this._probeCache;
     let localReady = false;
     try {
       const res = await fetch(`${this.localTtsUrl.replace(/\/$/, '')}/v1/audio/voices`, {
-        signal: AbortSignal.timeout(900),
+        signal: AbortSignal.timeout(400),
       });
       localReady = res.ok;
     } catch {
       try {
-        const res2 = await fetch(`${this.localTtsUrl.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(800) });
+        const res2 = await fetch(`${this.localTtsUrl.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(400) });
         localReady = res2.ok;
       } catch { localReady = false; }
     }
     this.detectedLocal = localReady;
-    return {
+    this._probeCache = {
       localNeural: localReady ? this.localTtsUrl : null,
       openaiConfigured: Boolean(this.openaiKey),
       elevenLabsConfigured: Boolean(this.elevenLabsKey),
@@ -39,6 +43,8 @@ export class NeuralVoiceEngine {
             ? 'openai'
             : 'browser-neural',
     };
+    this._probeAt = now;
+    return this._probeCache;
   }
 
   cleanForSpeech(raw) {

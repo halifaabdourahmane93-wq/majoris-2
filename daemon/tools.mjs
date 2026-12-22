@@ -1,6 +1,6 @@
-// MAJORIS 2.0 — Comprehensive Local OS Tool Suite (18 Native Tools, Zero Dependencies).
-// Capabilities: Host telemetry, process monitor, recursive filesystem & code grep, Git inspection,
-// isolated Node/Python code execution, shell, zero-key web/Wikipedia/arXiv research,
+// MAJORIS 2.0 — Comprehensive Local OS Tool Suite (23 Native Tools, Zero Dependencies).
+// Capabilities: Live CPU/RAM telemetry, process monitor, recursive filesystem & code grep, Git inspection,
+// isolated Node/Python code execution, shell, zero-key web/Wikipedia/arXiv research, live weather,
 // multimodal YouTube/GitHub/arXiv/web transposition, Markdown notes vault, multi-step workflows,
 // persistent semantic memory graph, 24/7 missions, and scientific math.
 
@@ -12,6 +12,64 @@ import { promisify } from 'node:util';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
+
+// Non-blocking CPU% sampler using os.cpus() idle/total deltas (zero child processes)
+let prevCpuSnap = null;
+function sampleCpuPct() {
+  const cpus = os.cpus() || [];
+  let idle = 0;
+  let total = 0;
+  for (const c of cpus) {
+    idle += c.times.idle;
+    total += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq;
+  }
+  if (!prevCpuSnap || total <= prevCpuSnap.total) {
+    prevCpuSnap = { idle, total };
+    const cores = Math.max(1, cpus.length);
+    return Math.min(100, Math.max(0, Math.round((os.loadavg()[0] / cores) * 100)));
+  }
+  const dIdle = idle - prevCpuSnap.idle;
+  const dTotal = total - prevCpuSnap.total;
+  prevCpuSnap = { idle, total };
+  return Math.min(100, Math.max(0, Math.round(((dTotal - dIdle) / dTotal) * 100)));
+}
+
+let diskCache = null;
+let diskCacheAt = 0;
+async function getCachedDisk() {
+  const now = Date.now();
+  if (diskCache && now - diskCacheAt < 30_000) return diskCache;
+  try {
+    const { stdout } = await execAsync('df -h / | tail -n 1', { timeout: 2500 });
+    const cols = stdout.trim().split(/\s+/);
+    if (cols.length >= 5) {
+      diskCache = { size: cols[1], used: cols[2], avail: cols[3], pct: cols[4] };
+      diskCacheAt = now;
+    }
+  } catch { /* optional on Windows */ }
+  return diskCache;
+}
+
+const WMO_LABELS = {
+  0: ['Clear sky', 'Ciel dégagé'],
+  1: ['Mainly clear', 'Globalement dégagé'],
+  2: ['Partly cloudy', 'Partiellement nuageux'],
+  3: ['Overcast', 'Couvert'],
+  45: ['Fog', 'Brouillard'],
+  48: ['Rime fog', 'Brouillard givrant'],
+  51: ['Light drizzle', 'Bruine légère'],
+  53: ['Drizzle', 'Bruine'],
+  55: ['Dense drizzle', 'Bruine dense'],
+  61: ['Light rain', 'Pluie légère'],
+  63: ['Moderate rain', 'Pluie modérée'],
+  65: ['Heavy rain', 'Forte pluie'],
+  71: ['Light snow', 'Neige légère'],
+  73: ['Moderate snow', 'Neige modérée'],
+  75: ['Heavy snow', 'Forte neige'],
+  80: ['Rain showers', 'Averses'],
+  81: ['Heavy showers', 'Fortes averses'],
+  95: ['Thunderstorm', 'Orage'],
+};
 
 export function extractYouTubeId(input) {
   const s = String(input || '').trim();
@@ -113,7 +171,7 @@ export function createToolRegistry({
 
   const tools = {
     'sys.telemetry': {
-      description: 'Read live local OS telemetry: hostname, CPU model/cores, load average, RAM, disk capacity, uptime, and LAN IPv4 addresses.',
+      description: 'Read live local OS telemetry: hostname, CPU model/cores/pct, load average, RAM, disk capacity, uptime, and LAN IPv4 addresses.',
       async run() {
         const totalMem = os.totalmem();
         const freeMem = os.freemem();
@@ -124,18 +182,14 @@ export function createToolRegistry({
             if (a.family === 'IPv4' && !a.internal) nets.push({ iface, address: a.address });
           }
         }
-        let disk = null;
-        try {
-          const { stdout } = await execAsync('df -h / | tail -n 1', { timeout: 2500 });
-          const cols = stdout.trim().split(/\s+/);
-          if (cols.length >= 5) disk = { size: cols[1], used: cols[2], avail: cols[3], pct: cols[4] };
-        } catch { /* optional on Windows */ }
+        const disk = await getCachedDisk();
         return {
           hostname: os.hostname(),
           platform: `${os.platform()} ${os.arch()}`,
           release: os.release(),
           cpuModel: os.cpus()[0]?.model || 'Unknown CPU',
           cpuCores: os.cpus().length,
+          cpuPct: sampleCpuPct(),
           loadAvg1m: Number(os.loadavg()[0].toFixed(2)),
           memoryUsedGB: Number((usedMem / 1e9).toFixed(2)),
           memoryTotalGB: Number((totalMem / 1e9).toFixed(2)),
@@ -144,6 +198,47 @@ export function createToolRegistry({
           uptimeMinutes: Math.round(os.uptime() / 60),
           lanAddresses: nets,
           nodeVersion: process.version,
+        };
+      },
+    },
+
+    'live.weather': {
+      description: 'Fetch real-time weather conditions and 3-day forecast for any city using Open-Meteo (zero API key).',
+      async run({ city = 'Paris', lang = 'en' } = {}) {
+        const q = String(city || 'Paris').trim();
+        const geoRes = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=${lang === 'fr' ? 'fr' : 'en'}`,
+          { signal: AbortSignal.timeout(4500) }
+        );
+        if (!geoRes.ok) throw new Error(`Geocoding failed (HTTP ${geoRes.status})`);
+        const geoJson = await geoRes.json();
+        const place = geoJson.results?.[0];
+        if (!place) throw new Error(`City not found: ${q}`);
+
+        const wxRes = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3`,
+          { signal: AbortSignal.timeout(4500) }
+        );
+        if (!wxRes.ok) throw new Error(`Forecast failed (HTTP ${wxRes.status})`);
+        const wx = await wxRes.json();
+        const cur = wx.current || {};
+        const pair = WMO_LABELS[cur.weather_code] || ['Variable conditions', 'Conditions variables'];
+        const daily = (wx.daily?.time || []).map((date, i) => ({
+          date,
+          minC: wx.daily.temperature_2m_min?.[i],
+          maxC: wx.daily.temperature_2m_max?.[i],
+        }));
+        return {
+          city: place.name,
+          country: place.country || '',
+          timezone: wx.timezone || 'UTC',
+          tempC: cur.temperature_2m,
+          feelsC: cur.apparent_temperature,
+          humidityPct: cur.relative_humidity_2m,
+          windKmh: cur.wind_speed_10m,
+          condition: lang === 'fr' ? pair[1] : pair[0],
+          weatherCode: cur.weather_code,
+          forecast: daily,
         };
       },
     },

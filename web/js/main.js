@@ -1,7 +1,8 @@
-// MAJORIS 2.0 — Master Spatial Intelligence OS Orchestrator.
-// Connects the 3D Volumetric Golden Holographic Core, Permanent Streaming Markdown Dialogue Feed,
-// On-Device WebGPU/WASM Neural LLM (Qwen 2.5 / Llama 3.2), On-Device Human Neural Voice (Piper VITS EN/FR & Kokoro-82M),
-// User-Driven Spatial X-Ray Transposition (zero hardcoded videos!), Live Screen/Camera Vision, and Local OS Daemon + SSE Bridge.
+// MAJORIS 2.0 — Master Electric-Cyan Holographic Spatial Intelligence OS Orchestrator.
+// Wires: 60-120fps Arc-Reactor Core, 3-zone Live Telemetry Gauges & Glass-Box Trace Rail,
+// Mini Audio Oscilloscope, NDJSON Streaming Daemon (/api/agent/stream) with Abort & tok/s,
+// On-Device WebGPU/WASM Qwen 2.5 LLM, Automatic OPFS-Cached Human Neural Voice (Piper EN/FR & Kokoro-82M)
+// with Sentence-Level Streaming Speech Queue, User-Driven X-Ray Transposition, and Native <dialog> Modals.
 
 import { HolographicArcCore } from './arcCore.js';
 import { BrowserNeuralLLM, BROWSER_MODELS } from './neuralEngine.js';
@@ -12,6 +13,7 @@ import { BrowserBrain, BUILTIN_WORKFLOWS } from './localBrain.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+const GAUGE_CIRC = 163.36; // 2 * Math.PI * 26
 
 const state = {
   lang: 'auto',
@@ -20,13 +22,21 @@ const state = {
   daemonToken: localStorage.getItem('majoris_daemon_token') || '',
   daemonOnline: false,
   llmConfig: JSON.parse(localStorage.getItem('majoris_llm_cfg') || '{}'),
-  voiceConfig: JSON.parse(localStorage.getItem('majoris_voice_cfg') || '{"provider":"auto","speed":0.98}'),
+  voiceConfig: JSON.parse(localStorage.getItem('majoris_voice_cfg') || '{"provider":"auto","speed":0.98,"vitsVoiceEn":"en_GB-alan-medium","vitsVoiceFr":"fr_FR-tom-medium"}'),
+  autoWarmVoice: localStorage.getItem('majoris_autowarm_voice') !== 'off',
   sse: null,
   deferredInstallPrompt: null,
   traceLog: [],
   sessionLog: [],
   workflows: BUILTIN_WORKFLOWS,
   lastVisionDataUrl: '',
+  activeArtifact: null,
+  streamAbort: null,
+  lastLatencyMs: 0,
+  cpuPct: 0,
+  ramPct: 0,
+  audioBins: null,
+  audioLevel: 0,
 };
 
 const core = new HolographicArcCore($('#arc-canvas'));
@@ -45,20 +55,28 @@ const voice = new MajorisVoice({
     micBtn.setAttribute('aria-pressed', String(voice.listening));
     micBtn.classList.toggle('is-live', voice.listening);
   },
-  onAudioLevel: (bins, level) => core.setAudioSpectrum(bins, level),
+  onAudioLevel: (bins, level) => {
+    state.audioBins = bins;
+    state.audioLevel = level;
+    core.setAudioSpectrum(bins, level);
+  },
   onVoiceBackend: (label) => {
-    const clean = String(label || 'OS Natural').slice(0, 22);
+    const clean = String(label || 'OS Natural').slice(0, 20);
     if ($('#tel-voice')) $('#tel-voice').textContent = clean.toUpperCase();
+    if ($('#m-voice')) $('#m-voice').textContent = clean.slice(0, 10).toUpperCase();
     if ($('#banner-voice')) $('#banner-voice').textContent = clean;
+    core.setHudData({ voice: clean.toUpperCase() });
     populateVoiceSelect();
   },
   onNeuralProgress: ({ progress, text, error }) => {
-    core.setLoadProgress(progress || 0);
-    if ($('#voice-progress-fill')) $('#voice-progress-fill').style.inlineSize = `${Math.round((progress || 0) * 100)}%`;
+    const pct = Math.round((progress || 0) * 100);
+    core.setLoadProgress(progress || 0, pct < 100 ? `NEURAL VOICE ${pct}%` : '');
+    if ($('#voice-progress-fill')) $('#voice-progress-fill').style.inlineSize = `${pct}%`;
     if ($('#voice-progress-text')) $('#voice-progress-text').textContent = text || '';
     if (progress >= 1) {
-      setTimeout(() => core.setLoadProgress(0), 900);
+      setTimeout(() => core.setLoadProgress(0, ''), 900);
       $('#btn-quick-voice')?.classList.add('is-ready');
+      $('#btn-side-voice')?.classList.add('is-ready');
       if ($('#btn-quick-voice')) $('#btn-quick-voice').textContent = '✓ Human Voice';
     }
     if (error) pushTrace({ phase: 'error', thought: error });
@@ -66,32 +84,53 @@ const voice = new MajorisVoice({
 });
 voice.setConfig(state.voiceConfig);
 
+function compactArtifactForWire(item) {
+  if (!item?.title) return null;
+  return {
+    kind: item.kind,
+    title: item.title,
+    author: item.author || '',
+    chapters: (item.chapters || []).slice(0, 10),
+    description: String(item.description || '').slice(0, 1500),
+    transcript: String(item.transcript || '').slice(0, 2000),
+    excerpt: String(item.excerpt || '').slice(0, 1600),
+  };
+}
+
+function setActiveArtifact(item) {
+  state.activeArtifact = item || null;
+  brain.setActiveArtifact(item);
+}
+
 const stage = new SpatialStage({
   host: $('#spatial-stage'),
   arcCore: core,
+  onFocusItem: (item) => setActiveArtifact(item),
   onDropToCore: async (item) => {
+    setActiveArtifact(item);
     core.setMode('transposing');
-    core.pulseShockwave([245, 166, 35], 2);
+    core.pulseShockwave([0, 229, 255], 2);
     voice.playSfx('transpose');
-    pushTrace({ phase: 'transpose', tool: 'spatial.core', thought: `Gesture-transposed "${item.title}" directly into Majoris core` });
+    pushTrace({ phase: 'transpose', tool: 'spatial.core', thought: `Locked "${item.title}" onto cyan arc core` });
     const summary = item.description || item.excerpt || item.title;
     brain.remember({ kind: item.kind, title: item.title, content: summary, tags: [item.kind || 'artifact'] });
     if (item.dataUrl) state.lastVisionDataUrl = item.dataUrl;
     renderMemoryPanel();
     const fr = state.lang === 'fr';
     const msg = fr
-      ? `**Objet verrouillé dans le noyau :** « ${item.title} ».\n\nLe calque de données transparent X-Ray est actif. Posez-moi n'importe quelle question sur son contenu.`
-      : `**Locked into Majoris core:** "${item.title}".\n\nTransparent X-Ray data is indexed. Ask any question about it.`;
+      ? `**Objet verrouillé dans le noyau :** « ${item.title} ».\n\nLe calque X-Ray cyan est actif. Posez-moi n'importe quelle question sur son contenu.`
+      : `**Locked into Majoris core:** "${item.title}".\n\nCyan X-Ray data is indexed. Ask any question about it.`;
     appendMessage('assistant', msg, { meta: 'SPATIAL TRANSPOSITION', lang: fr ? 'fr' : 'en' });
     voice.speak(msg, fr ? 'fr' : 'en');
-    setTimeout(() => core.setMode('idle'), 1300);
+    setTimeout(() => core.setMode('idle'), 1100);
   },
   onAskItem: (item) => {
+    setActiveArtifact(item);
     if (item.dataUrl) state.lastVisionDataUrl = item.dataUrl;
     const inp = $('#cmd-input');
     inp.value = state.lang === 'fr'
-      ? `Analyse et résume « ${item.title} »`
-      : `Analyze and summarize "${item.title}"`;
+      ? `Résume et analyse « ${item.title} »`
+      : `Summarize and analyze "${item.title}"`;
     inp.focus();
   },
 });
@@ -100,11 +139,11 @@ function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// Clean lightweight Markdown renderer for rich written responses (headings, bold, italic, links, lists, code blocks)
+// Rich lightweight Markdown renderer (code blocks, headings, tables, lists, bold, italic, links)
 function renderMarkdown(md) {
   let src = String(md || '');
   const codeBlocks = [];
-  src = src.replace(/```([a-z0-9_-]*)\n?([\s\S]*?)```/gi, (_, lang, code) => {
+  src = src.replace(/```([a-z0-9_-]*)\n?([\s\S]*?)```/gi, (_, _lang, code) => {
     const idx = codeBlocks.length;
     codeBlocks.push(`<pre><code>${escapeHtml(code.trim())}</code></pre>`);
     return `@@CODE_${idx}@@`;
@@ -116,10 +155,19 @@ function renderMarkdown(md) {
     if (/^@@CODE_\d+@@$/.test(trimmed)) return trimmed;
 
     const lines = trimmed.split('\n');
-    const isList = lines.every((l) => /^\s*[-*•]\s+/.test(l));
-    if (isList) {
-      const items = lines.map((l) => `<li>${formatInline(l.replace(/^\s*[-*•]\s+/, ''))}</li>`).join('');
-      return `<ul>${items}</ul>`;
+    if (lines.length === 1 && /^###\s+/.test(lines[0])) return `<h3>${formatInline(lines[0].replace(/^###\s+/, ''))}</h3>`;
+    if (lines.length === 1 && /^##\s+/.test(lines[0])) return `<h2>${formatInline(lines[0].replace(/^##\s+/, ''))}</h2>`;
+
+    // Markdown table support
+    if (lines.length >= 2 && lines[0].includes('|') && /^\s*\|?\s*[-:]+[-|:\s]*$/.test(lines[1])) {
+      const parseRow = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const headers = parseRow(lines[0]).map((h) => `<th>${formatInline(h)}</th>`).join('');
+      const rows = lines.slice(2).filter((r) => r.includes('|')).map((r) => `<tr>${parseRow(r).map((c) => `<td>${formatInline(c)}</td>`).join('')}</tr>`).join('');
+      return `<table><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    if (lines.every((l) => /^\s*[-*•]\s+/.test(l))) {
+      return `<ul>${lines.map((l) => `<li>${formatInline(l.replace(/^\s*[-*•]\s+/, ''))}</li>`).join('')}</ul>`;
     }
     return `<p>${lines.map((l) => formatInline(l)).join('<br>')}</p>`;
   }).filter(Boolean).join('');
@@ -137,7 +185,7 @@ function formatInline(raw) {
 }
 
 // ---------------------------------------------------------------------------
-// Permanent Live Written Markdown Dialogue Feed
+// Live Dialogue Feed
 // ---------------------------------------------------------------------------
 function appendMessage(role, text, { meta = '', lang = 'en', streaming = false } = {}) {
   const host = $('#chat-stream');
@@ -207,45 +255,60 @@ function exportSessionMarkdown() {
 }
 
 // ---------------------------------------------------------------------------
-// Glass-Box Live Trace & Status
+// Glass-Box Live Trace (both left tactical rail AND expandable drawer!)
 // ---------------------------------------------------------------------------
+function formatTraceDetail(e) {
+  return e.thought
+    || (Array.isArray(e.steps)
+      ? (e.steps.length
+        ? `Plan (${e.steps.length}): ${e.steps.map((s) => s.tool).join(' → ')}`
+        : 'Direct synthesis')
+      : '')
+    || (e.tool ? `${e.tool}${e.durationMs !== undefined ? ` (${e.durationMs}ms)` : ''}${e.rationale ? ` — ${e.rationale}` : ''}` : '')
+    || (e.hits ? `Recalled ${e.hits.length} node(s): ${e.hits.map((h) => h.title.slice(0, 26)).join(' · ')}` : '')
+    || (e.backend ? `${e.backend} (${e.durationMs}ms${e.tokPerSec ? ` · ${e.tokPerSec} tok/s` : ''})` : '')
+    || e.summary
+    || `${e.phase || 'event'} ok`;
+}
+
 function pushTrace(evt) {
+  if (evt?.id && state.traceLog.some((x) => x.id === evt.id)) return;
   state.traceLog.unshift({ time: new Date().toLocaleTimeString('en-GB', { hour12: false }), ...evt });
   if (state.traceLog.length > 80) state.traceLog.length = 80;
   renderTraceLog();
 }
 
 function renderTraceLog() {
-  const host = $('#glassbox-stream');
-  if (!host) return;
-  host.innerHTML = '';
-  for (const e of state.traceLog.slice(0, 28)) {
-    const row = document.createElement('div');
-    row.className = `gb-row gb-row--${(e.phase || 'info').replace('.', '-')}`;
-    const detail = e.thought
-      || (Array.isArray(e.steps)
-        ? (e.steps.length
-          ? `Execution plan (${e.steps.length} step${e.steps.length === 1 ? '' : 's'}): ${e.steps.map((s) => s.tool).join(' → ')}`
-          : 'Direct neural synthesis')
-        : '')
-      || (e.tool ? `${e.tool}${e.durationMs !== undefined ? ` (${e.durationMs}ms)` : ''}${e.rationale ? ` — ${e.rationale}` : ''}` : '')
-      || (e.hits ? `Recalled ${e.hits.length} memory node(s): ${e.hits.map((h) => (h.title.length > 42 ? `${h.title.slice(0, 41)}…` : h.title)).join(' · ')}` : '')
-      || (e.backend ? `Synthesized via ${e.backend} (${e.durationMs}ms)` : '')
-      || e.summary
-      || `${e.phase || 'event'} ok`;
-    row.innerHTML = `<span class="gb-time">${e.time}</span><span class="gb-phase">${escapeHtml(e.phase || 'evt')}</span><span class="gb-msg">${escapeHtml(detail)}</span>`;
-    host.append(row);
+  const drawerHost = $('#glassbox-stream');
+  if (drawerHost) {
+    drawerHost.innerHTML = '';
+    for (const e of state.traceLog.slice(0, 28)) {
+      const row = document.createElement('div');
+      row.className = `gb-row gb-row--${(e.phase || 'info').replace('.', '-')}`;
+      row.innerHTML = `<span class="gb-time">${e.time}</span><span class="gb-phase">${escapeHtml(e.phase || 'evt')}</span><span class="gb-msg">${escapeHtml(formatTraceDetail(e))}</span>`;
+      drawerHost.append(row);
+    }
+  }
+  const railHost = $('#hud-trace-live');
+  if (railHost) {
+    railHost.innerHTML = '';
+    for (const e of state.traceLog.slice(0, 12)) {
+      const row = document.createElement('div');
+      row.className = `ht-row ht-row--${(e.phase || 'info').replace('.', '-')}`;
+      row.innerHTML = `<strong>${escapeHtml(e.phase || 'evt')}</strong>${escapeHtml(formatTraceDetail(e))}`;
+      railHost.append(row);
+    }
   }
 }
 
 function updateOrbStatus(mode) {
   const labels = {
-    idle: state.daemonOnline ? 'LOCAL OS ONLINE · 24/7' : (neuralLLM.isReady ? 'LOCAL NEURAL BRAIN ACTIVE' : 'CORE STANDBY'),
+    idle: state.daemonOnline ? 'LOCAL OS ONLINE · 24/7' : (neuralLLM.isReady ? 'LOCAL NEURAL ACTIVE' : 'CORE STANDBY'),
     listening: 'LISTENING · VOICE CAPTURE',
-    thinking: 'REASONING · GLASS-BOX ACTIVE',
+    thinking: 'COMPUTING · GLASS-BOX',
     speaking: 'SPEAKING · NEURAL VOICE',
     transposing: 'TRANSPOSING ARTIFACT',
-    loading: 'LOADING LOCAL NEURAL MODEL',
+    loading: 'LOADING NEURAL ENGINE',
     mission: '24/7 AUTONOMOUS CYCLE',
   };
   $('#core-status').textContent = labels[mode] || 'ONLINE';
@@ -254,6 +317,8 @@ function updateOrbStatus(mode) {
 
 function updateBrainBanner(label) {
   if ($('#tel-brain')) $('#tel-brain').textContent = label.toUpperCase();
+  if ($('#m-brain')) $('#m-brain').textContent = label.split(' ')[0].toUpperCase();
+  core.setHudData({ brain: label.toUpperCase() });
   const statusEl = $('#engine-status-text');
   if (statusEl) {
     const voiceLbl = $('#banner-voice')?.textContent || voice.activeVoiceLabel || 'OS Natural';
@@ -262,7 +327,96 @@ function updateBrainBanner(label) {
 }
 
 // ---------------------------------------------------------------------------
-// On-Device Local Neural Brain Loader (WebGPU Qwen 2.5 / WASM Fallback)
+// Live Circular SVG Telemetry Gauges, Clock & Mini Acoustic Oscilloscope
+// ---------------------------------------------------------------------------
+function setGauge(circleId, txtId, pct, labelOverride = null) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const el = $(circleId);
+  const txt = $(txtId);
+  if (el) el.style.strokeDashoffset = String((GAUGE_CIRC * (1 - clamped / 100)).toFixed(2));
+  if (txt) txt.textContent = labelOverride !== null ? labelOverride : `${Math.round(clamped)}%`;
+}
+
+function updateClockAndPerf() {
+  if (document.hidden) return;
+  const nowStr = new Date().toLocaleTimeString('en-GB', { hour12: false });
+  if ($('#hud-clock')) $('#hud-clock').textContent = nowStr;
+  const perf = core.getPerfStats();
+  setGauge('#gauge-fps', '#gauge-fps-txt', Math.min(100, (perf.fps / 60) * 100), String(perf.fps));
+  if ($('#m-fps')) $('#m-fps').textContent = String(perf.fps);
+  if ($('#tel-perf')) $('#tel-perf').textContent = `${perf.frameMs.toFixed(1)}ms`;
+  if (!state.daemonOnline) {
+    const heap = performance.memory ? Math.round((performance.memory.usedJSHeapSize / performance.memory.jsHeapSizeLimit) * 100) : Math.min(38, 12 + Math.round(brain.memory.length * 0.6));
+    const pseudoCpu = Math.min(95, Math.round(4 + core.energy * 26 + state.audioLevel * 35));
+    setGauge('#gauge-cpu', '#gauge-cpu-txt', pseudoCpu);
+    setGauge('#gauge-ram', '#gauge-ram-txt', heap);
+    if ($('#m-cpu')) $('#m-cpu').textContent = `${pseudoCpu}%`;
+    if ($('#m-ram')) $('#m-ram').textContent = `${heap}%`;
+    core.setHudData({ cpuPct: pseudoCpu, ramPct: heap, memNodes: brain.memory.length });
+  }
+}
+
+async function pollLiveTelemetry() {
+  if (!state.daemonOnline || document.hidden) return;
+  try {
+    const headers = state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {};
+    const res = await fetch(`${state.daemonUrl}/api/telemetry`, { headers, signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return;
+    const d = await res.json();
+    const t = d.telemetry || {};
+    state.cpuPct = t.cpuPct ?? 0;
+    state.ramPct = t.memoryPct ?? 0;
+    setGauge('#gauge-cpu', '#gauge-cpu-txt', state.cpuPct);
+    setGauge('#gauge-ram', '#gauge-ram-txt', state.ramPct);
+    if ($('#m-cpu')) $('#m-cpu').textContent = `${state.cpuPct}%`;
+    if ($('#m-ram')) $('#m-ram').textContent = `${state.ramPct}%`;
+    if ($('#tel-host')) $('#tel-host').textContent = `${t.hostname} · ${t.cpuCores}C`;
+    if ($('#tel-tools')) $('#tel-tools').textContent = `${d.toolCount || 23} TOOLS`;
+    if ($('#tel-mem')) $('#tel-mem').textContent = `${d.memoryCount ?? 0} NODES`;
+    core.setHudData({ cpuPct: state.cpuPct, ramPct: state.ramPct, memNodes: d.memoryCount ?? 0 });
+  } catch { /* silent */ }
+}
+
+const scopeCanvas = $('#mini-scope');
+const scopeCtx = scopeCanvas ? scopeCanvas.getContext('2d') : null;
+let scopePhase = 0;
+function drawMiniScope() {
+  requestAnimationFrame(drawMiniScope);
+  if (!scopeCtx || document.hidden || core.paused) return;
+  const w = scopeCanvas.width, h = scopeCanvas.height;
+  scopeCtx.fillStyle = '#000c18';
+  scopeCtx.fillRect(0, 0, w, h);
+
+  // Faint center grid line
+  scopeCtx.strokeStyle = 'rgba(0, 229, 255, 0.14)';
+  scopeCtx.lineWidth = 1;
+  scopeCtx.beginPath();
+  scopeCtx.moveTo(0, h / 2);
+  scopeCtx.lineTo(w, h / 2);
+  scopeCtx.stroke();
+
+  scopePhase += 0.12 + state.audioLevel * 0.2;
+  const bins = state.audioBins;
+  scopeCtx.strokeStyle = state.audioLevel > 0.04 ? '#7df9ff' : '#00e5ff';
+  scopeCtx.lineWidth = 1.6;
+  scopeCtx.beginPath();
+  for (let x = 0; x < w; x += 3) {
+    let amp;
+    if (bins && state.audioLevel > 0.03) {
+      const idx = Math.floor((x / w) * Math.min(64, bins.length));
+      amp = (bins[idx] / 255) * (h * 0.44);
+    } else {
+      amp = Math.sin(x * 0.09 + scopePhase) * (3 + core.energy * 6) * Math.sin((x / w) * Math.PI);
+    }
+    const y = h / 2 + amp * Math.sin(x * 0.18 - scopePhase * 0.8);
+    if (x === 0) scopeCtx.moveTo(x, y);
+    else scopeCtx.lineTo(x, y);
+  }
+  scopeCtx.stroke();
+}
+
+// ---------------------------------------------------------------------------
+// On-Device Local Neural Brain Loader (WebGPU Qwen 2.5 / WASM TextStreamer)
 // ---------------------------------------------------------------------------
 async function loadLocalNeuralBrain(modelId = '') {
   try {
@@ -270,34 +424,37 @@ async function loadLocalNeuralBrain(modelId = '') {
     updateOrbStatus('loading');
     $('#btn-load-brain').disabled = true;
     $('#btn-quick-llm').textContent = 'Loading…';
-    pushTrace({ phase: 'llm', thought: `Initializing on-device local neural LLM (${modelId || 'auto WebGPU/WASM'})…` });
+    pushTrace({ phase: 'llm', thought: `Initializing local neural LLM (${modelId || 'auto WebGPU/WASM'})…` });
 
     await neuralLLM.load(modelId, {
       onProgress: ({ progress, text }) => {
-        core.setLoadProgress(progress);
-        if ($('#brain-progress-fill')) $('#brain-progress-fill').style.inlineSize = `${Math.round(progress * 100)}%`;
+        const pct = Math.round(progress * 100);
+        core.setLoadProgress(progress, pct < 100 ? `LOCAL AI ${pct}%` : '');
+        if ($('#brain-progress-fill')) $('#brain-progress-fill').style.inlineSize = `${pct}%`;
         if ($('#brain-progress-text')) $('#brain-progress-text').textContent = text;
-        if ($('#btn-quick-llm')) $('#btn-quick-llm').textContent = progress < 1 ? `AI ${Math.round(progress * 100)}%` : '✓ Qwen 2.5 Ready';
+        if ($('#btn-quick-llm')) $('#btn-quick-llm').textContent = pct < 100 ? `AI ${pct}%` : '✓ Qwen 2.5 Ready';
       },
     });
 
     const shortName = neuralLLM.modelId.split('-').slice(0, 2).join(' ');
     updateBrainBanner(`${shortName} (${neuralLLM.runtime.toUpperCase()})`);
+    $('#btn-quick-llm')?.classList.add('is-ready');
+    $('#btn-side-llm')?.classList.add('is-ready');
     const pill = $('#daemon-pill');
     if (!state.daemonOnline && pill) {
       pill.className = 'status-pill status-pill--neural';
       pill.textContent = `ON-DEVICE ${neuralLLM.runtime.toUpperCase()} · ${shortName}`;
     }
-    core.pulseShockwave([245, 166, 35], 2);
-    setTimeout(() => { core.setLoadProgress(0); core.setMode('idle'); updateOrbStatus('idle'); }, 800);
+    core.pulseShockwave([0, 229, 255], 2);
+    setTimeout(() => { core.setLoadProgress(0, ''); core.setMode('idle'); updateOrbStatus('idle'); }, 800);
     appendMessage('assistant',
       state.lang === 'fr'
-        ? `**Cerveau Neural Local activé (${neuralLLM.modelId})** via \`${neuralLLM.runtime.toUpperCase()}\`.\n\nJe fonctionne désormais 100 % localement sur votre appareil, même hors ligne, pour répondre librement à toutes vos questions en français et en anglais.`
-        : `**On-Device Local Neural Brain active (${neuralLLM.modelId})** via \`${neuralLLM.runtime.toUpperCase()}\`.\n\nI am now running 100% locally on your device for open-ended reasoning, coding, writing, and Q&A in English and French.`,
+        ? `**Cerveau Neural Local activé (${neuralLLM.modelId})** via \`${neuralLLM.runtime.toUpperCase()}\`.\n\nJe génère désormais mes réponses en streaming 100 % localement sur votre appareil.`
+        : `**On-Device Local Neural Brain active (${neuralLLM.modelId})** via \`${neuralLLM.runtime.toUpperCase()}\`.\n\nGenerating live streamed tokens 100% locally on your device.`,
       { meta: neuralLLM.runtime.toUpperCase(), lang: state.lang === 'fr' ? 'fr' : 'en' }
     );
   } catch (err) {
-    core.setLoadProgress(0);
+    core.setLoadProgress(0, '');
     core.setMode('idle');
     if ($('#btn-quick-llm')) $('#btn-quick-llm').textContent = '⚡ Load Local AI';
     appendMessage('assistant', `Unable to load on-device model: ${err.message}. You can also connect local **Ollama** in *Install & Link*.`, { meta: 'LOCAL AI' });
@@ -330,7 +487,7 @@ async function connectDaemon(baseUrl = state.daemonUrl) {
     await refreshDaemonPanels();
     pushTrace({
       phase: 'daemon',
-      thought: `Linked to Local OS Daemon (${info.telemetry?.hostname}) · ${info.toolNames?.length || 22} tools · MCP ready · LLM: ${info.llm?.provider}`,
+      thought: `Linked to Local OS Daemon (${info.telemetry?.hostname}) · ${info.toolNames?.length || 23} tools · MCP ready · LLM: ${info.llm?.provider}`,
     });
     return true;
   } catch {
@@ -349,7 +506,7 @@ function openSse(baseUrl) {
     try {
       const evt = JSON.parse(e.data);
       if (evt.phase) pushTrace(evt);
-      if (evt.type === 'mission.running') { core.setMode('mission'); core.pulseShockwave([245, 166, 35], 1); }
+      if (evt.type === 'mission.running') { core.setMode('mission'); core.pulseShockwave([46, 242, 165], 1); }
       else if (evt.type === 'mission.completed' || evt.type === 'mission.updated') { refreshDaemonPanels(); setTimeout(() => core.setMode('idle'), 900); }
     } catch { /* ignore */ }
   };
@@ -360,12 +517,15 @@ function updateDaemonBadge(online, info = null) {
   const pill = $('#daemon-pill');
   pill.className = online ? 'status-pill status-pill--live' : 'status-pill';
   pill.textContent = online
-    ? `LOCAL DAEMON · ${info?.llm?.models?.[0] || 'CORE'}`
+    ? `DAEMON LIVE · ${info?.llm?.models?.[0] || 'CORE'}`
     : 'STANDALONE LOCAL PWA';
-  if (info?.telemetry && $('#tel-host')) {
-    $('#tel-host').textContent = `${info.telemetry.hostname} · ${info.telemetry.cpuCores}C · ${info.telemetry.memoryPct}% RAM`;
+  if (info?.telemetry) {
+    if ($('#tel-host')) $('#tel-host').textContent = `${info.telemetry.hostname} · ${info.telemetry.cpuCores}C`;
+    setGauge('#gauge-cpu', '#gauge-cpu-txt', info.telemetry.cpuPct ?? 0);
+    setGauge('#gauge-ram', '#gauge-ram-txt', info.telemetry.memoryPct ?? 0);
+    core.setHudData({ cpuPct: info.telemetry.cpuPct ?? 0, ramPct: info.telemetry.memoryPct ?? 0 });
   }
-  if (info?.toolNames && $('#tel-tools')) $('#tel-tools').textContent = `${info.toolNames.length} READY`;
+  if (info?.toolNames && $('#tel-tools')) $('#tel-tools').textContent = `${info.toolNames.length} TOOLS`;
   if (online && info?.llm?.provider === 'ollama') updateBrainBanner(`Ollama (${info.llm.models?.[0] || 'local'})`);
   updateOrbStatus(core.mode);
 }
@@ -399,7 +559,7 @@ async function refreshDaemonPanels() {
 }
 
 // ---------------------------------------------------------------------------
-// Command Execution — Always Streams Full Written Markdown + Natural Voice
+// Command Execution — Real NDJSON Stream + Live Speech Queue + Stop Button
 // ---------------------------------------------------------------------------
 async function submitCommand(rawText, { imageDataUrl = '' } = {}) {
   const text = String(rawText || '').trim();
@@ -407,56 +567,108 @@ async function submitCommand(rawText, { imageDataUrl = '' } = {}) {
   $('#cmd-input').value = '';
   appendMessage('user', text, { meta: state.persona.toUpperCase() });
 
-  const aiBubble = appendMessage('assistant', 'Analyzing…', { meta: 'REASONING', streaming: true });
+  const tStart = performance.now();
+  const aiBubble = appendMessage('assistant', 'Analyzing…', { meta: 'COMPUTING', streaming: true });
+  const stopBtn = $('#btn-stop-gen');
+  if (stopBtn) stopBtn.hidden = false;
+  if ($('#dialogue-metrics')) $('#dialogue-metrics').textContent = 'STREAMING…';
+
+  state.streamAbort?.abort();
+  const abortCtrl = new AbortController();
+  state.streamAbort = abortCtrl;
+
   core.setMode('thinking');
-  core.pulseShockwave([245, 166, 35], 1);
+  core.pulseShockwave([0, 229, 255], 1);
   voice.playSfx('tap');
   updateOrbStatus('thinking');
 
+  const guessLang = state.lang === 'auto' ? (/[éèêëàâùûçœ]|\b(bonjour|salut|météo|explique|résume|qui|comment)\b/i.test(text) ? 'fr' : 'en') : state.lang;
   const attachedVision = imageDataUrl || (/(screen|image|frame|camera|photo|what do you see|vois|capture|écran)/i.test(text) ? state.lastVisionDataUrl : '');
 
   try {
-    let result;
-    // If on-device browser neural LLM is loaded and request is general (not an explicit OS shell/git/python/workflow tool),
-    // prefer streaming directly from the local neural LLM even if daemon has no Ollama!
+    let result = null;
     const needsLocalOsTool = /^(?:py|python|js|node|run|exec|shell|\$|workflow:|git\s+|grep|list files|read\s+|note:|remember|rappelle)/i.test(text)
       || /(telemetry|télémétrie|processus|processes|every\s+\d|toutes les\s+\d)/i.test(text);
+    const isBrowserInstantUtil = /\b(uuid|guid|sha-?256|base64|password|mot de passe|time|clock|heure|convert(?:is)?)\b/i.test(text)
+      && !needsLocalOsTool;
 
-    if (state.daemonOnline && (!neuralLLM.isReady || needsLocalOsTool)) {
+    if (state.daemonOnline && (!neuralLLM.isReady || needsLocalOsTool) && !isBrowserInstantUtil) {
       const headers = {
         'Content-Type': 'application/json',
         ...(state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {}),
       };
-      const res = await fetch(`${state.daemonUrl}/api/agent`, {
+      const res = await fetch(`${state.daemonUrl}/api/agent/stream`, {
         method: 'POST',
         headers,
+        signal: abortCtrl.signal,
         body: JSON.stringify({
           prompt: text,
           lang: state.lang,
           persona: state.persona,
           imageDataUrl: attachedVision,
+          activeArtifact: compactArtifactForWire(state.activeArtifact),
           llmConfig: state.llmConfig,
         }),
       });
-      if (!res.ok) throw new Error(`Daemon HTTP ${res.status}`);
-      result = await res.json();
-      for (const tr of result.toolResults || []) {
-        if (!tr.ok || !tr.output) continue;
-        if (tr.tool === 'media.transpose') {
-          stage.spawnProjection(tr.output, { xrayOpen: true });
-          core.pulseShockwave([245, 166, 35], 2);
-          voice.playSfx('transpose');
-        } else if (tr.tool === 'code.run') {
-          stage.spawnProjection({
-            kind: 'code',
-            title: `${tr.output.language.toUpperCase()} Sandbox (${tr.output.durationMs}ms · exit ${tr.output.exitCode})`,
-            excerpt: `CODE:\n${tr.output.code}\n\nSTDOUT:\n${tr.output.stdout || '(empty)'}${tr.output.stderr ? `\n\nSTDERR:\n${tr.output.stderr}` : ''}`,
-            keywords: [{ word: tr.output.language, count: 1 }, { word: `exit:${tr.output.exitCode}`, count: 1 }],
-          }, { xrayOpen: true });
+      if (!res.ok || !res.body) throw new Error(`Daemon HTTP ${res.status}`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let fullStreamed = '';
+      let streamStartedSpeech = false;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let frame;
+          try { frame = JSON.parse(line); } catch { continue; }
+          if (frame.type === 'trace' && frame.event?.phase) {
+            pushTrace(frame.event);
+          } else if (frame.type === 'token' && frame.delta) {
+            fullStreamed += frame.delta;
+            aiBubble.update(fullStreamed, 'STREAMING');
+            if (!voice.muted) {
+              if (!streamStartedSpeech) {
+                voice.beginStreamSpeech(guessLang);
+                streamStartedSpeech = true;
+              }
+              voice.pushStreamDelta(frame.delta);
+            }
+          } else if (frame.type === 'done') {
+            result = frame.result;
+          } else if (frame.type === 'error') {
+            throw new Error(frame.error);
+          }
         }
       }
-      await refreshDaemonPanels();
+      if (streamStartedSpeech) voice.endStreamSpeech(result?.lang || guessLang);
+
+      if (result) {
+        for (const tr of result.toolResults || []) {
+          if (!tr.ok || !tr.output) continue;
+          if (tr.tool === 'media.transpose') {
+            stage.spawnProjection(tr.output, { xrayOpen: true });
+            core.pulseShockwave([0, 229, 255], 2);
+            voice.playSfx('transpose');
+          } else if (tr.tool === 'code.run') {
+            stage.spawnProjection({
+              kind: 'code',
+              title: `${tr.output.language.toUpperCase()} Sandbox (${tr.output.durationMs}ms · exit ${tr.output.exitCode})`,
+              excerpt: `CODE:\n${tr.output.code}\n\nSTDOUT:\n${tr.output.stdout || '(empty)'}${tr.output.stderr ? `\n\nSTDERR:\n${tr.output.stderr}` : ''}`,
+              keywords: [{ word: tr.output.language, count: 1 }, { word: `exit:${tr.output.exitCode}`, count: 1 }],
+            }, { xrayOpen: true });
+          }
+        }
+        await refreshDaemonPanels();
+      }
     } else {
+      let streamStartedSpeech = false;
       result = await brain.run(text, {
         langPref: state.lang,
         persona: state.persona,
@@ -464,25 +676,57 @@ async function submitCommand(rawText, { imageDataUrl = '' } = {}) {
         llmConfig: state.llmConfig,
         neuralLLM,
         onTrace: pushTrace,
-        onToken: (_delta, full) => aiBubble.update(full, neuralLLM.isReady ? `${neuralLLM.runtime.toUpperCase()} STREAM` : 'LIVE SYNTHESIS'),
+        onToken: (delta, full, tokPerSec) => {
+          aiBubble.update(full, neuralLLM.isReady ? `${neuralLLM.runtime.toUpperCase()} · ${tokPerSec || 0} TOK/S` : 'LIVE SYNTHESIS');
+          if ($('#dialogue-metrics') && tokPerSec) $('#dialogue-metrics').textContent = `${tokPerSec} TOK/S`;
+          if (!voice.muted && delta) {
+            if (!streamStartedSpeech) {
+              voice.beginStreamSpeech(guessLang);
+              streamStartedSpeech = true;
+            }
+            voice.pushStreamDelta(delta);
+          }
+        },
         onTransposeResult: (item) => {
           stage.spawnProjection(item, { xrayOpen: true });
-          core.pulseShockwave([245, 166, 35], 2);
+          core.pulseShockwave([0, 229, 255], 2);
           voice.playSfx('transpose');
         },
       });
+      if (streamStartedSpeech) voice.endStreamSpeech(result?.lang || guessLang);
       renderMissionsPanel();
       renderMemoryPanel();
     }
 
-    const meta = `${(result.lang || 'en').toUpperCase()} · ${result.backend || 'majoris-core'}`;
-    aiBubble.finish(result.reply, meta, result.lang || 'en');
-    voice.speak(result.reply, result.lang || 'en');
-    if (voice.muted) setTimeout(() => core.setMode(voice.listening ? 'listening' : 'idle'), 1000);
+    const totalMs = Math.round(performance.now() - tStart);
+    state.lastLatencyMs = totalMs;
+    core.setHudData({ latencyMs: totalMs });
+    if ($('#dialogue-metrics')) {
+      $('#dialogue-metrics').textContent = result?.tokPerSec ? `${result.tokPerSec} TOK/S · ${totalMs}ms` : `${totalMs}ms`;
+    }
+
+    const meta = `${(result?.lang || 'en').toUpperCase()} · ${result?.backend || 'majoris-core'}`;
+    aiBubble.finish(result?.reply || 'No response.', meta, result?.lang || 'en');
+    if (voice.muted) {
+      setTimeout(() => {
+        const nextMode = voice.listening ? 'listening' : 'idle';
+        core.setMode(nextMode);
+        updateOrbStatus(nextMode);
+      }, 350);
+    }
   } catch (err) {
-    pushTrace({ phase: 'error', thought: err.message });
-    aiBubble.finish(`Error: ${err.message}`, 'ERROR', 'en');
+    if (err.name === 'AbortError') {
+      aiBubble.finish('Generation stopped.', 'ABORTED', 'en');
+    } else {
+      pushTrace({ phase: 'error', thought: err.message });
+      aiBubble.finish(`Error: ${err.message}`, 'ERROR', 'en');
+    }
     core.setMode('idle');
+    updateOrbStatus('idle');
+    if ($('#dialogue-metrics')) $('#dialogue-metrics').textContent = 'IDLE';
+  } finally {
+    if (stopBtn) stopBtn.hidden = true;
+    state.streamAbort = null;
   }
 }
 
@@ -490,20 +734,21 @@ async function handleUrlTranspose(url) {
   const cleanUrl = String(url || '').trim();
   if (!cleanUrl) return;
   core.setMode('transposing');
-  core.pulseShockwave([245, 166, 35], 2);
+  core.pulseShockwave([0, 229, 255], 2);
   voice.playSfx('transpose');
-  pushTrace({ phase: 'transpose', tool: 'media.transpose', thought: `Transposing user URL: ${cleanUrl}` });
+  pushTrace({ phase: 'transpose', tool: 'media.transpose', thought: `Transposing URL: ${cleanUrl}` });
   const data = await transposeUrl(cleanUrl, {
     daemonBase: state.daemonOnline ? state.daemonUrl : null,
     daemonToken: state.daemonToken,
   });
+  setActiveArtifact(data);
   stage.spawnProjection(data, { xrayOpen: true });
   brain.remember({ kind: data.kind, title: data.title, content: `${data.title} — ${data.description || data.excerpt || ''}`, tags: [data.kind] });
   await refreshDaemonPanels();
   const fr = state.lang === 'fr';
   const msg = fr
-    ? `**Source transposée :** « ${data.title} ».\n\nLe calque X-Ray transparent est ouvert. Vous pouvez le glisser sur le noyau ou poser vos questions directement ici.`
-    : `**Transposed source:** "${data.title}".\n\nTransparent X-Ray layer active — drag the frame onto the core or ask questions right here.`;
+    ? `**Source transposée :** « ${data.title} ».\n\nLe calque X-Ray cyan est verrouillé. Ajustez sa transparence ou posez vos questions directement ici.`
+    : `**Transposed source:** "${data.title}".\n\nCyan X-Ray window active — adjust opacity, pinch/zoom, drag onto the core, or ask questions right here.`;
   appendMessage('assistant', msg, { meta: `${(data.kind || 'DATA').toUpperCase()} X-RAY`, lang: fr ? 'fr' : 'en' });
   voice.speak(msg, fr ? 'fr' : 'en');
   setTimeout(() => core.setMode('idle'), 1100);
@@ -511,11 +756,12 @@ async function handleUrlTranspose(url) {
 
 async function handleFileDrop(file) {
   core.setMode('transposing');
-  core.pulseShockwave([245, 166, 35], 2);
+  core.pulseShockwave([0, 229, 255], 2);
   voice.playSfx('transpose');
-  pushTrace({ phase: 'transpose', tool: 'file.transpose', thought: `Transposing user file "${file.name}" (${(file.size / 1024).toFixed(1)} KB)` });
+  pushTrace({ phase: 'transpose', tool: 'file.transpose', thought: `Transposing "${file.name}" (${(file.size / 1024).toFixed(1)} KB)` });
   const item = await transposeFile(file);
   if (item.dataUrl) state.lastVisionDataUrl = item.dataUrl;
+  setActiveArtifact(item);
   stage.spawnProjection(item, { xrayOpen: true });
   brain.remember({ kind: item.kind, title: item.title, content: item.excerpt || item.title, tags: [item.kind] });
   if (state.daemonOnline && item.excerpt) {
@@ -535,18 +781,19 @@ async function handleFileDrop(file) {
 async function handleVisionCapture(source = 'screen') {
   try {
     core.setMode('transposing');
-    pushTrace({ phase: 'vision', thought: `Requesting live ${source} frame capture…` });
+    pushTrace({ phase: 'vision', thought: `Requesting live ${source} capture…` });
     const frame = await captureVisionFrame(source);
     state.lastVisionDataUrl = frame.dataUrl;
+    setActiveArtifact(frame);
     stage.spawnProjection(frame, { xrayOpen: true });
     brain.remember({ kind: 'vision', title: frame.title, content: frame.excerpt, tags: ['vision', source] });
-    core.pulseShockwave([114, 200, 255], 2);
+    core.pulseShockwave([125, 249, 255], 2);
     voice.playSfx('transpose');
     renderMemoryPanel();
     const fr = state.lang === 'fr';
     const msg = fr
-      ? `**Capture ${source === 'camera' ? 'caméra' : 'écran'} verrouillée** (${frame.width}×${frame.height}px, luminance ${frame.meanLuminance}). Posez-moi vos questions sur cette image.`
-      : `**Live ${source} capture locked** (${frame.width}×${frame.height}px, luminance ${frame.meanLuminance}). Ask me anything about this frame.`;
+      ? `**Capture ${source === 'camera' ? 'caméra' : 'écran'} verrouillée** (${frame.width}×${frame.height}px). Posez-moi vos questions sur cette image.`
+      : `**Live ${source} capture locked** (${frame.width}×${frame.height}px). Ask me anything about this frame.`;
     appendMessage('assistant', msg, { meta: `VISION · ${source.toUpperCase()}`, lang: fr ? 'fr' : 'en' });
     voice.speak(msg, fr ? 'fr' : 'en');
     setTimeout(() => core.setMode('idle'), 1100);
@@ -557,7 +804,7 @@ async function handleVisionCapture(source = 'screen') {
 }
 
 // ---------------------------------------------------------------------------
-// Drag & Drop Anywhere Onto Spatial Viewport
+// Drag & Drop Anywhere Onto Viewport
 // ---------------------------------------------------------------------------
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; core.setDropTarget(true); });
@@ -622,7 +869,7 @@ function renderMissionsPanel(list = brain.missions) {
   if (!host) return;
   host.innerHTML = '';
   if (!list.length) {
-    host.innerHTML = '<p class="drawer__sub">No 24/7 missions armed yet. Create one above to run autonomously in the background.</p>';
+    host.innerHTML = '<p class="drawer__sub">No 24/7 missions armed yet. Create one above to run autonomously.</p>';
     return;
   }
   for (const m of list) {
@@ -670,14 +917,13 @@ function drawKnowledgeGraph(graph) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = '#030508';
+  ctx.fillStyle = '#010810';
   ctx.fillRect(0, 0, w, h);
 
   const nodes = (graph?.nodes || []).slice(0, 14);
   if (!nodes.length) {
-    ctx.fillStyle = 'rgba(181, 175, 162, 0.5)';
-    ctx.font = '400 11px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(154, 212, 230, 0.55)';
+    ctx.font = '400 10.5px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.fillText('Memory graph builds automatically as you ask, remember, or transpose', w / 2, h / 2);
     return;
@@ -690,7 +936,7 @@ function drawKnowledgeGraph(graph) {
     pos.set(n.id, { x: nodes.length === 1 ? cx : cx + Math.cos(a) * rx, y: nodes.length === 1 ? cy : cy + Math.sin(a) * ry, n });
   });
 
-  ctx.strokeStyle = 'rgba(245, 166, 35, 0.25)';
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.3)';
   ctx.lineWidth = 1;
   for (const e of graph?.edges || []) {
     const a = pos.get(e.source), b = pos.get(e.target);
@@ -701,9 +947,9 @@ function drawKnowledgeGraph(graph) {
   ctx.font = '500 9px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   for (const { x, y, n } of pos.values()) {
-    ctx.fillStyle = n.kind === 'youtube' || n.kind === 'research' ? '#72c8ff' : '#ffd27d';
+    ctx.fillStyle = n.kind === 'youtube' || n.kind === 'research' ? '#2ef2a5' : '#00e5ff';
     ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(244, 241, 234, 0.8)';
+    ctx.fillStyle = 'rgba(232, 251, 255, 0.86)';
     ctx.fillText((n.title || '').slice(0, 15), x, y + 13);
   }
 }
@@ -711,6 +957,7 @@ function drawKnowledgeGraph(graph) {
 function renderMemoryPanel(items = brain.memory, graph = null) {
   const host = $('#memory-list');
   if ($('#tel-mem')) $('#tel-mem').textContent = `${items.length} NODE${items.length === 1 ? '' : 'S'}`;
+  core.setHudData({ memNodes: items.length });
   drawKnowledgeGraph(graph || brain.buildMemoryGraph());
   if (!host) return;
   host.innerHTML = '';
@@ -760,35 +1007,48 @@ function populateBrowserModels() {
 }
 
 // ---------------------------------------------------------------------------
-// User-Driven Transpose Modal & Command Palette (ZERO Hardcoded Random Content!)
+// Native <dialog> Modals + Progressive Light-Dismiss Fallback
 // ---------------------------------------------------------------------------
-function openTransposeModal() {
-  $('#transpose-backdrop').hidden = false;
-  $('#transpose-url-input').value = '';
-  $('#transpose-url-input').focus();
+const transposeDialog = $('#transpose-dialog');
+const cmdkDialog = $('#cmdk-dialog');
+
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+    dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+  }
 }
-function closeTransposeModal() { $('#transpose-backdrop').hidden = true; }
+
+function openTransposeModal() {
+  $('#transpose-url-input').value = '';
+  if (!transposeDialog.open) transposeDialog.showModal();
+}
+function closeTransposeModal() { if (transposeDialog.open) transposeDialog.close(); }
 
 const CMDK_ACTIONS = [
-  { title: 'Transpose Your Own URL / YouTube / arXiv / GitHub', desc: 'Paste any link you choose to inspect its transparent X-Ray data', tag: 'TRANSPOSE', run: openTransposeModal },
-  { title: 'Open Local File (Video, Audio, Image, CSV, JSON, Code)', desc: 'Pick any file from your computer or smartphone', tag: 'FILE', run: () => $('#file-input').click() },
-  { title: 'Load On-Device Local AI Brain (Qwen 2.5 WebGPU / WASM)', desc: 'Run a real local LLM directly in your browser with zero API key', tag: 'LOCAL AI', run: () => toggleDrawer('brain') },
-  { title: 'Activate Human Neural Voice (Piper EN/FR or Kokoro-82M)', desc: 'Replace robotic browser speech with real on-device neural voices', tag: 'VOICE', run: () => toggleDrawer('voice') },
-  { title: 'Live Screen Vision Capture', desc: 'Capture your live display into a spatial X-Ray window', tag: 'VISION', run: () => handleVisionCapture('screen') },
+  { title: 'Transpose Your Own URL / YouTube / arXiv / GitHub', desc: 'Paste any link to open its cyan X-Ray HUD window', tag: 'TRANSPOSE', run: openTransposeModal },
+  { title: 'Open Local File (Video, Audio, Image, CSV, JSON, Code)', desc: 'Pick any file from your device', tag: 'FILE', run: () => $('#file-input').click() },
+  { title: 'Load On-Device Local AI Brain (Qwen 2.5 WebGPU / WASM)', desc: 'Stream a real local LLM directly inside your browser', tag: 'LOCAL AI', run: () => toggleDrawer('brain') },
+  { title: 'Human Neural Voice Studio (Piper EN/FR & Kokoro-82M)', desc: 'Switch between Alan UK, Tom FR, Siwis FR, or Kokoro-82M', tag: 'VOICE', run: () => toggleDrawer('voice') },
+  { title: 'Live Screen Vision Capture', desc: 'Capture your screen into a spatial X-Ray window', tag: 'VISION', run: () => handleVisionCapture('screen') },
   { title: 'Live Camera Vision Capture', desc: 'Capture webcam or smartphone camera frame', tag: 'VISION', run: () => handleVisionCapture('camera') },
-  { title: 'Run Playbook: System Health & Process Audit', desc: 'Inspect host CPU, RAM, disk, and top live processes', tag: 'PLAYBOOK', run: () => submitCommand('workflow:system-health-audit') },
-  { title: 'Run Playbook: Workspace Git & Code Audit', desc: 'Check Git branch, changes, and workspace files', tag: 'PLAYBOOK', run: () => submitCommand('workflow:workspace-code-review') },
+  { title: 'Check Live Weather (Paris)', desc: 'Real-time Open-Meteo conditions & 3-day outlook', tag: 'LIVE', run: () => submitCommand('weather in Paris') },
+  { title: 'Run Playbook: System Health & Process Audit', desc: 'Inspect CPU, RAM, disk, and top live processes', tag: 'PLAYBOOK', run: () => submitCommand('workflow:system-health-audit') },
   { title: 'Open Glass-Box Live Trace', desc: 'Inspect every intent, memory hit, tool call & latency', tag: 'TRACE', run: () => toggleDrawer('glassbox') },
   { title: 'Export Written Session (.md)', desc: 'Download full Markdown conversation dossier', tag: 'EXPORT', run: exportSessionMarkdown },
 ];
 
 function openCmdk() {
-  $('#cmdk-backdrop').hidden = false;
   $('#cmdk-input').value = '';
   renderCmdk('');
-  $('#cmdk-input').focus();
+  if (!cmdkDialog.open) cmdkDialog.showModal();
 }
-function closeCmdk() { $('#cmdk-backdrop').hidden = true; }
+function closeCmdk() { if (cmdkDialog.open) cmdkDialog.close(); }
 
 function renderCmdk(filter) {
   const q = String(filter || '').toLowerCase().trim();
@@ -811,19 +1071,14 @@ window.addEventListener('pointermove', (e) => core.setPointer(e.clientX, e.clien
 window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    if ($('#cmdk-backdrop').hidden) openCmdk(); else closeCmdk();
-  } else if (e.key === 'Escape') {
-    closeCmdk();
-    closeTransposeModal();
+    if (cmdkDialog.open) closeCmdk(); else openCmdk();
   }
 });
 
 $('#btn-cmdk').addEventListener('click', openCmdk);
-$('#cmdk-backdrop').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeCmdk(); });
 $('#cmdk-input').addEventListener('input', (e) => renderCmdk(e.target.value));
-
 $('#btn-close-transpose').addEventListener('click', closeTransposeModal);
-$('#transpose-backdrop').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeTransposeModal(); });
+
 $('#transpose-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = $('#transpose-url-input').value.trim();
@@ -840,6 +1095,18 @@ $('#transpose-file-input').addEventListener('change', async (e) => {
 $('#cmd-form').addEventListener('submit', (e) => {
   e.preventDefault();
   submitCommand($('#cmd-input').value);
+});
+
+$('#btn-stop-gen').addEventListener('click', () => {
+  state.streamAbort?.abort();
+  neuralLLM.abort();
+  voice.stopSpeaking();
+});
+
+$('#btn-motion').addEventListener('click', (e) => {
+  const nextPaused = !core.paused;
+  core.setPaused(nextPaused);
+  e.currentTarget.textContent = nextPaused ? 'Play' : 'Pause';
 });
 
 $('#btn-mic').addEventListener('click', () => {
@@ -877,7 +1144,12 @@ $$('.drawer-close').forEach((b) => b.addEventListener('click', () => {
   $$('[data-open-drawer]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
 }));
 
-// Quick Action Chips (100% user-driven — zero uninvited demo videos!)
+// Left tactical rail buttons
+$('#btn-expand-trace').addEventListener('click', () => toggleDrawer('glassbox'));
+$('#btn-side-llm').addEventListener('click', () => toggleDrawer('brain'));
+$('#btn-side-voice').addEventListener('click', () => toggleDrawer('voice'));
+
+// Quick Action Chips
 $('#chip-transpose').addEventListener('click', openTransposeModal);
 $('#chip-vision').addEventListener('click', () => handleVisionCapture('screen'));
 $('#chip-brain').addEventListener('click', () => toggleDrawer('brain'));
@@ -902,8 +1174,8 @@ $('#btn-quick-voice').addEventListener('click', async () => {
     await voice.enableLocalNeuralVoice({ engine: 'vits', lang: targetLang });
     voice.speak(
       targetLang === 'fr'
-        ? 'Voix neuronale humaine activée. Majoris deux point zéro est prêt.'
-        : 'Human neural voice active. Majoris two point zero is ready.',
+        ? 'Voix neuronale humaine activée. Majoris deux point zéro est opérationnel.'
+        : 'Human neural voice online. Majoris two point zero is ready.',
       targetLang
     );
   } catch (err) {
@@ -924,13 +1196,22 @@ $('#btn-purge-brain').addEventListener('click', async () => {
 });
 
 // Human Voice Studio Drawer
-$('#btn-enable-vits-fr').addEventListener('click', async () => {
-  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'fr' });
-  voice.speak('Bonjour. Ma voix neuronale française naturelle est désormais active en local.', 'fr');
+$('#chk-autowarm-voice').checked = state.autoWarmVoice;
+$('#chk-autowarm-voice').addEventListener('change', (e) => {
+  state.autoWarmVoice = e.target.checked;
+  localStorage.setItem('majoris_autowarm_voice', state.autoWarmVoice ? 'on' : 'off');
 });
 $('#btn-enable-vits-en').addEventListener('click', async () => {
-  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'en' });
-  voice.speak('Hello. My local human neural voice is now online and ready to assist you.', 'en');
+  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'en', voiceId: 'en_GB-alan-medium' });
+  voice.speak('Hello. My British human neural voice is now cached locally and ready.', 'en');
+});
+$('#btn-enable-vits-fr-m').addEventListener('click', async () => {
+  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'fr', voiceId: 'fr_FR-tom-medium' });
+  voice.speak('Bonjour. Ma voix masculine française neuronale est désormais active en local.', 'fr');
+});
+$('#btn-enable-vits-fr').addEventListener('click', async () => {
+  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'fr', voiceId: 'fr_FR-siwis-medium' });
+  voice.speak('Bonjour. Ma voix féminine française neuronale est désormais active en local.', 'fr');
 });
 $('#btn-enable-kokoro').addEventListener('click', async () => {
   await voice.enableLocalNeuralVoice({ engine: 'kokoro', lang: 'en' });
@@ -982,7 +1263,7 @@ $('#mission-form').addEventListener('submit', async (e) => {
   $('#msn-name').value = '';
   $('#msn-prompt').value = '';
   $('#msn-webhook').value = '';
-  core.pulseShockwave([245, 166, 35], 2);
+  core.pulseShockwave([46, 242, 165], 2);
 });
 
 // Daemon + Ollama / BYOK Form
@@ -1038,15 +1319,29 @@ populateVoiceSelect();
 renderWorkflowsPanel();
 renderMissionsPanel();
 renderMemoryPanel();
+updateClockAndPerf();
+setInterval(updateClockAndPerf, 250);
+setInterval(pollLiveTelemetry, 2500);
+requestAnimationFrame(drawMiniScope);
 
 appendMessage('assistant',
-  '**MAJORIS 2.0 online.** Ask any question in **English or French**, drag **your own videos, YouTube links, images, or files** onto the golden core, or click **⚡ Load Local AI** & **◉ Human Voice** above to run Qwen 2.5 and natural neural speech 100% locally on your device.',
+  '**MAJORIS 2.0 online.** Ask anything in **English or French** (knowledge, live **weather**, **world clock**, **FX / units**, **SHA-256 / UUID**, Python/JS), drag **your own videos, YouTube links, or files** onto the cyan arc core, or click **⚡ Load Local AI** for streaming on-device Qwen 2.5.',
   { meta: 'SYSTEM READY', lang: 'en' }
 );
 
-pushTrace({ phase: 'boot', thought: 'MAJORIS 2.0 Volumetric Golden Core initialized · Permanent Markdown Dialogue · On-Device Qwen 2.5 & Piper/Kokoro Neural Voice ready.' });
-connectDaemon();
-core.pulseShockwave([245, 166, 35], 1);
+pushTrace({ phase: 'boot', thought: 'Cyan Arc-Reactor HUD online · 3-zone telemetry · NDJSON streaming · OPFS human neural voice warming…' });
+connectDaemon().then(() => pollLiveTelemetry());
+core.pulseShockwave([0, 229, 255], 1);
+
+// Restore cached OPFS human neural voices immediately; auto-warm primary language voice in background
+voice.initCachedVoices().then((cached) => {
+  if (!cached.length && state.autoWarmVoice) {
+    const initialLang = state.lang === 'fr' || /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
+    setTimeout(() => {
+      if (state.autoWarmVoice) voice.warmNeuralVoice(initialLang, { silent: true });
+    }, 1200);
+  }
+});
 
 window.MAJORIS = {
   state,

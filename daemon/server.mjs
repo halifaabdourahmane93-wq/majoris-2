@@ -123,6 +123,18 @@ export function createMajorisServer({
         return;
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/telemetry') {
+        const telemetry = await tools['sys.telemetry'].run();
+        return json(res, 200, {
+          online: true,
+          telemetry,
+          memoryCount: memory.items.length,
+          missionsCount: scheduler.list().length,
+          toolCount: Object.keys(tools).length,
+          ts: Date.now(),
+        });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/status') {
         const [telemetry, llm, voiceStatus] = await Promise.all([
           tools['sys.telemetry'].run(),
@@ -131,7 +143,7 @@ export function createMajorisServer({
         ]);
         return json(res, 200, {
           name: 'MAJORIS 2.0',
-          version: '2.1.0',
+          version: '2.2.0',
           online: true,
           daemon: true,
           llm,
@@ -146,12 +158,44 @@ export function createMajorisServer({
         });
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/agent/stream') {
+        const body = await readBody(req);
+        res.writeHead(200, {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        });
+        const writeFrame = (obj) => {
+          if (!res.writableEnded) res.write(`${JSON.stringify(obj)}\n`);
+        };
+        try {
+          const result = await agent.run(body.prompt || '', {
+            lang: body.lang || 'auto',
+            persona: body.persona || 'core',
+            imageDataUrl: body.imageDataUrl || '',
+            activeArtifact: body.activeArtifact || null,
+            llmConfig: body.llmConfig || {},
+            onEvent: (event) => writeFrame({ type: 'trace', event }),
+            onToken: (delta) => writeFrame({ type: 'token', delta }),
+          });
+          writeFrame({ type: 'done', result });
+        } catch (err) {
+          writeFrame({ type: 'error', error: err.message });
+        } finally {
+          if (!res.writableEnded) res.end();
+        }
+        return;
+      }
+
       if (req.method === 'POST' && url.pathname === '/api/agent') {
         const body = await readBody(req);
         const result = await agent.run(body.prompt || '', {
           lang: body.lang || 'auto',
           persona: body.persona || 'core',
           imageDataUrl: body.imageDataUrl || '',
+          activeArtifact: body.activeArtifact || null,
           llmConfig: body.llmConfig || {},
         });
         return json(res, 200, result);
@@ -163,6 +207,7 @@ export function createMajorisServer({
           lang: body.lang || 'auto',
           persona: body.persona || 'core',
           imageDataUrl: body.imageDataUrl || '',
+          activeArtifact: body.activeArtifact || null,
           llmConfig: body.llmConfig || {},
         });
         return json(res, 200, result);

@@ -71,7 +71,20 @@ export class MajorisAgent {
       steps.push({ tool: 'code.run', args: { language: 'js', code: jsMatch[1].trim() }, rationale: 'Executing Node.js snippet in local sandbox' });
     }
 
-    // 4. Multi-Source Web / Wikipedia / arXiv Research
+    // 4. Live Weather (Open-Meteo zero-key)
+    const wxMatch = p.match(/(?:weather|forecast|temperature|m[eé]t[eé]o|temp[eé]rature)\s+(?:in|at|for|à|a|de|d')?\s*([a-zA-Z\u00C0-\u024F\s'-]{2,40})/i);
+    if (wxMatch && !urlMatch) {
+      const city = wxMatch[1].replace(/[?!.]+$/g, '').replace(/^(?:aujourd'hui|today|now|maintenant|en|au)\s+/i, '').trim();
+      if (city && city.length >= 2) {
+        steps.push({
+          tool: 'live.weather',
+          args: { city, lang },
+          rationale: `Fetching live weather & 3-day forecast for "${city}"`,
+        });
+      }
+    }
+
+    // 5. Multi-Source Web / Wikipedia / arXiv Research
     const searchMatch = p.match(/^(?:research|search(?:\s+web)?|lookup|recherche|cherche)\s+(?:about\s+|for\s+|sur\s+)?(.+)$/i);
     if (searchMatch && !urlMatch && !/(workspace|codebase|files?|fichier)/i.test(low)) {
       steps.push({
@@ -81,7 +94,7 @@ export class MajorisAgent {
       });
     }
 
-    // 5. 24/7 Autonomous Mission Creation / Listing
+    // 6. 24/7 Autonomous Mission Creation / Listing
     if (/(every|toutes les|24\/7|schedule|cron|monitor|surveille|arm mission|creer mission|crée.*mission)/i.test(low) && !/(list|liste|show|affiche).*mission/i.test(low)) {
       const secMatch = low.match(/(\d+)\s*(s|sec|second|m|min|minute|h|hour|heure)/i);
       let intervalSec = 120;
@@ -100,7 +113,7 @@ export class MajorisAgent {
       steps.push({ tool: 'mission.list', args: {}, rationale: 'Inspecting active 24/7 daemon missions' });
     }
 
-    // 6. System Telemetry & Processes
+    // 7. System Telemetry & Processes
     if (/(cpu|ram|memory usage|disk|system|telemetry|télémétrie|système|uptime|status|santé|health|ordinateur)/i.test(low) && !/git\s+status/i.test(low)) {
       steps.push({ tool: 'sys.telemetry', args: {}, rationale: 'Querying live host CPU, RAM, disk, and network telemetry' });
     }
@@ -108,7 +121,7 @@ export class MajorisAgent {
       steps.push({ tool: 'sys.processes', args: { limit: 10 }, rationale: 'Sampling top host OS processes by CPU load' });
     }
 
-    // 7. Git Inspection
+    // 8. Git Inspection
     if (/\bgit\s+status\b|git changes|modified files/i.test(low)) {
       steps.push({ tool: 'git.status', args: {}, rationale: 'Inspecting local Git branch and working tree status' });
     }
@@ -116,7 +129,7 @@ export class MajorisAgent {
       steps.push({ tool: 'git.log', args: { count: 8 }, rationale: 'Reading recent Git commit history' });
     }
 
-    // 8. Local Shell Execution
+    // 9. Local Shell Execution
     const cmdMatch = p.match(/^(?:run|exec|shell|\$)\s*:?\s+(.+)$/i);
     if (cmdMatch && !wfMatch) {
       steps.push({
@@ -126,7 +139,7 @@ export class MajorisAgent {
       });
     }
 
-    // 9. Workspace Code Search / File Read / List
+    // 10. Workspace Code Search / File Read / List
     const grepMatch = p.match(/(?:grep|find in code|search\s+(?:workspace|code|files?)\s+(?:for\s+)?)(.+)$/i);
     if (grepMatch) {
       steps.push({ tool: 'fs.search', args: { query: grepMatch[1].trim() }, rationale: `Searching workspace files for "${grepMatch[1].trim()}"` });
@@ -139,7 +152,7 @@ export class MajorisAgent {
       }
     }
 
-    // 10. Markdown Notes Vault & Explicit Memory Save
+    // 11. Markdown Notes Vault & Explicit Memory Save
     const noteMatch = p.match(/^(?:note|save note|create note|prends? note|crée.*note)\s*:?\s*(.+)$/i);
     if (noteMatch) {
       const content = noteMatch[1].trim();
@@ -157,7 +170,7 @@ export class MajorisAgent {
       }
     }
 
-    // 11. Exact Mathematical Evaluation
+    // 12. Exact Mathematical Evaluation
     const mathMatch = p.match(/(?:calc|calculate|calcule|compute|=)\s*([0-9+\-*/().^,a-zA-Z\s]+)$/i)
       || (/^[0-9+\-*/().^\s]{3,}$/.test(p) ? [p, p] : null);
     if (mathMatch && /[+\-*/^]/.test(mathMatch[1]) && !pyMatch && !jsMatch) {
@@ -167,82 +180,115 @@ export class MajorisAgent {
     return steps;
   }
 
-  async run(prompt, { lang = 'auto', persona = 'core', imageDataUrl = '', llmConfig = {} } = {}) {
+  async run(prompt, { lang = 'auto', persona = 'core', imageDataUrl = '', activeArtifact = null, llmConfig = {}, onToken = null, onEvent = null } = {}) {
     const runId = `run_${crypto.randomBytes(4).toString('hex')}`;
     const tStart = Date.now();
     const resolvedLang = lang === 'auto' ? detectLanguage(prompt) : lang;
     const trace = [];
+    const emit = (phase, payload) => {
+      const evt = this.#emit(runId, phase, payload);
+      trace.push(evt);
+      onEvent?.(evt);
+      return evt;
+    };
 
-    trace.push(this.#emit(runId, 'intent', {
+    emit('intent', {
       prompt,
       lang: resolvedLang,
       persona,
       thought: `Parsed [${resolvedLang.toUpperCase()} · ${persona}] intent — querying semantic memory and ${Object.keys(this.tools).length}-tool local registry.`,
-    }));
+    });
 
     const memoryHits = this.memory.search(prompt, 4);
     if (memoryHits.length > 0) {
-      trace.push(this.#emit(runId, 'memory', {
+      emit('memory', {
         count: memoryHits.length,
         hits: memoryHits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, score: h.score })),
-      }));
+      });
     }
 
     const planSteps = this.plan(prompt, { lang: resolvedLang, persona });
-    // If no explicit OS tool matched, and no Ollama/OpenAI model is attached, automatically ground open questions via live web.search!
     const hasExternalLLM = Boolean(
       (llmConfig.openaiBase || this.router.openaiBase) ||
       this.router.detectedOllama?.length > 0
     );
     const isGreeting = /^(bonjour|salut|bonsoir|hello|hi|hey|qui es[- ]tu|who are you|what can you do|que peux[- ]tu faire)/i.test(prompt.trim());
-    if (!planSteps.length && !hasExternalLLM && !isGreeting && !imageDataUrl && (!memoryHits.length || memoryHits[0].score < 1.2) && prompt.trim().length >= 3) {
+    const referencesArtifact = Boolean(
+      activeArtifact?.title &&
+      /(this|that|it|above|video|file|image|code|csv|json|page|repo|paper|cet|cette|ce|vid[eé]o|fichier|image|r[eé]sume|summarize|explain|explique|analy[sz]e|key points|points cl[eé]s|chapters|chapitres)/i.test(prompt)
+    );
+    if (!planSteps.length && !hasExternalLLM && !isGreeting && !imageDataUrl && !referencesArtifact && (!memoryHits.length || memoryHits[0].score < 1.2) && prompt.trim().length >= 3) {
       planSteps.push({
         tool: 'web.search',
         args: { query: prompt.trim(), lang: resolvedLang },
-        rationale: 'No local LLM attached yet — grounding open question via live Wikipedia, DuckDuckGo & arXiv',
+        rationale: 'Grounding open question via live Wikipedia, DuckDuckGo & arXiv',
       });
     }
 
-    trace.push(this.#emit(runId, 'plan', {
+    emit('plan', {
       steps: planSteps.map((s) => ({ tool: s.tool, rationale: s.rationale })),
-    }));
+    });
 
-    const toolResults = [];
-    for (const step of planSteps) {
-      const toolDef = this.tools[step.tool];
-      if (!toolDef) continue;
-      const t0 = Date.now();
-      trace.push(this.#emit(runId, 'tool.call', { tool: step.tool, args: step.args, rationale: step.rationale }));
-      try {
-        const output = await toolDef.run(step.args);
-        const durationMs = Date.now() - t0;
-        toolResults.push({ tool: step.tool, ok: true, durationMs, output });
-        trace.push(this.#emit(runId, 'tool.result', { tool: step.tool, ok: true, durationMs, output }));
-      } catch (err) {
-        const durationMs = Date.now() - t0;
-        toolResults.push({ tool: step.tool, ok: false, durationMs, error: err.message });
-        trace.push(this.#emit(runId, 'tool.result', { tool: step.tool, ok: false, durationMs, error: err.message }));
+    const hasSequentialOp = planSteps.some((s) => /^(workflow\.run|shell\.exec|fs\.write|notes\.create|memory\.save|mission\.create|code\.run)$/.test(s.tool));
+    let toolResults = [];
+    if (planSteps.length > 1 && !hasSequentialOp) {
+      // Execute independent read-only tools in parallel for minimum latency
+      toolResults = await Promise.all(planSteps.map(async (step) => {
+        const toolDef = this.tools[step.tool];
+        if (!toolDef) return null;
+        const t0 = Date.now();
+        emit('tool.call', { tool: step.tool, args: step.args, rationale: step.rationale });
+        try {
+          const output = await toolDef.run(step.args);
+          const durationMs = Date.now() - t0;
+          emit('tool.result', { tool: step.tool, ok: true, durationMs, output });
+          return { tool: step.tool, ok: true, durationMs, output };
+        } catch (err) {
+          const durationMs = Date.now() - t0;
+          emit('tool.result', { tool: step.tool, ok: false, durationMs, error: err.message });
+          return { tool: step.tool, ok: false, durationMs, error: err.message };
+        }
+      }));
+      toolResults = toolResults.filter(Boolean);
+    } else {
+      for (const step of planSteps) {
+        const toolDef = this.tools[step.tool];
+        if (!toolDef) continue;
+        const t0 = Date.now();
+        emit('tool.call', { tool: step.tool, args: step.args, rationale: step.rationale });
+        try {
+          const output = await toolDef.run(step.args);
+          const durationMs = Date.now() - t0;
+          toolResults.push({ tool: step.tool, ok: true, durationMs, output });
+          emit('tool.result', { tool: step.tool, ok: true, durationMs, output });
+        } catch (err) {
+          const durationMs = Date.now() - t0;
+          toolResults.push({ tool: step.tool, ok: false, durationMs, error: err.message });
+          emit('tool.result', { tool: step.tool, ok: false, durationMs, error: err.message });
+        }
       }
     }
 
-    const synth = await this.router.synthesize({
+    const synth = await this.router.synthesizeStream({
       prompt,
       lang: resolvedLang,
       persona,
       toolResults,
       memoryHits,
       imageDataUrl,
+      activeArtifact,
       overrideConfig: llmConfig,
+      onToken,
     });
 
     const totalMs = Date.now() - tStart;
-    trace.push(this.#emit(runId, 'response', {
+    emit('response', {
       backend: synth.backend,
       lang: resolvedLang,
       persona,
       durationMs: totalMs,
       reply: synth.text,
-    }));
+    });
 
     return {
       runId,
