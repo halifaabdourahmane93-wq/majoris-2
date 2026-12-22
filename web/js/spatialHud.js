@@ -115,6 +115,16 @@ export class SpatialStage {
             title="${esc(item.title)}" loading="lazy"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
         </div>`;
+    } else if (item.kind === 'video' && item.mediaUrl) {
+      visual = `
+        <div class="holo-media holo-media--video">
+          <video src="${item.mediaUrl}" controls playsinline></video>
+        </div>`;
+    } else if (item.kind === 'audio' && item.mediaUrl) {
+      visual = `
+        <div class="holo-media holo-media--audio">
+          <audio src="${item.mediaUrl}" controls></audio>
+        </div>`;
     } else if ((item.kind === 'image' || item.kind === 'vision') && item.dataUrl) {
       const swatches = (item.palette || []).map((hex) => `<span class="pal-dot" style="background:${hex}" title="${hex}"></span>`).join('');
       visual = `

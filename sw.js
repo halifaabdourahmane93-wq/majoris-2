@@ -1,4 +1,4 @@
-const CACHE = 'majoris-2-v2.1';
+const CACHE = 'majoris-2-v3.0';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './web/css/majoris.css',
   './web/icons/icon.svg',
   './web/js/arcCore.js',
+  './web/js/neuralEngine.js',
   './web/js/voice.js',
   './web/js/transposer.js',
   './web/js/spatialHud.js',

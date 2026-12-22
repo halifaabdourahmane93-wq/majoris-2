@@ -189,6 +189,20 @@ export class MajorisAgent {
     }
 
     const planSteps = this.plan(prompt, { lang: resolvedLang, persona });
+    // If no explicit OS tool matched, and no Ollama/OpenAI model is attached, automatically ground open questions via live web.search!
+    const hasExternalLLM = Boolean(
+      (llmConfig.openaiBase || this.router.openaiBase) ||
+      this.router.detectedOllama?.length > 0
+    );
+    const isGreeting = /^(bonjour|salut|bonsoir|hello|hi|hey|qui es[- ]tu|who are you|what can you do|que peux[- ]tu faire)/i.test(prompt.trim());
+    if (!planSteps.length && !hasExternalLLM && !isGreeting && !imageDataUrl && (!memoryHits.length || memoryHits[0].score < 1.2) && prompt.trim().length >= 3) {
+      planSteps.push({
+        tool: 'web.search',
+        args: { query: prompt.trim(), lang: resolvedLang },
+        rationale: 'No local LLM attached yet — grounding open question via live Wikipedia, DuckDuckGo & arXiv',
+      });
+    }
+
     trace.push(this.#emit(runId, 'plan', {
       steps: planSteps.map((s) => ({ tool: s.tool, rationale: s.rationale })),
     }));

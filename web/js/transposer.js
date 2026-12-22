@@ -227,6 +227,32 @@ export async function transposeFile(file) {
     return analyzeImageCanvas(dataUrl, { title: name, kind: 'image', bytes: file.size });
   }
 
+  if (file.type.startsWith('video/')) {
+    const mediaUrl = URL.createObjectURL(file);
+    return {
+      kind: 'video',
+      title: name,
+      bytes: file.size,
+      mime: file.type,
+      mediaUrl,
+      excerpt: `Local video file "${name}" (${(file.size / (1024 * 1024)).toFixed(2)} MB, ${file.type}). Playing inside spatial X-Ray projection — ask Majoris or capture a frame to inspect visually.`,
+      keywords: [{ word: ext || 'video', count: 1 }, { word: `${(file.size / 1e6).toFixed(1)}MB`, count: 1 }],
+    };
+  }
+
+  if (file.type.startsWith('audio/')) {
+    const mediaUrl = URL.createObjectURL(file);
+    return {
+      kind: 'audio',
+      title: name,
+      bytes: file.size,
+      mime: file.type,
+      mediaUrl,
+      excerpt: `Local audio file "${name}" (${(file.size / (1024 * 1024)).toFixed(2)} MB, ${file.type}). Ready in spatial player.`,
+      keywords: [{ word: ext || 'audio', count: 1 }, { word: `${(file.size / 1e6).toFixed(1)}MB`, count: 1 }],
+    };
+  }
+
   const text = await file.text();
   const lines = text.split('\n');
   const words = text.split(/\s+/).filter(Boolean);

@@ -173,14 +173,33 @@ export class IntelligenceRouter {
             : `Executed ${d.language} snippet (${d.durationMs} ms, exit ${d.exitCode}): ${out || 'no output'}.`
         );
       } else if (r.tool === 'web.search') {
-        const first = d.findings?.[0];
-        parts.push(
-          first
-            ? (fr
-              ? `Recherche multi-sources sur « ${d.query} » (${d.findingCount} sources indexées) : ${first.snippet.slice(0, 260)}`
-              : `Multi-source research on "${d.query}" (${d.findingCount} sources indexed): ${first.snippet.slice(0, 260)}`)
-            : (fr ? `Recherche sur « ${d.query} » enregistrée en mémoire locale.` : `Research query "${d.query}" recorded in local memory.`)
-        );
+        const rawList = d.findings || [];
+        const seen = new Set();
+        const list = rawList.filter((f) => {
+          const k = String(f.title || '').toLowerCase().trim();
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        const cleanClip = (s, max) => {
+          const str = String(s || '').trim();
+          if (str.length <= max) return str;
+          const cut = str.slice(0, max);
+          const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+          return lastStop > max * 0.55 ? cut.slice(0, lastStop + 1) : `${cut.replace(/\s+\S*$/, '')}…`;
+        };
+        if (list.length) {
+          const primary = list[0];
+          const extras = list.slice(1).map((f) => `- **${f.source} — ${f.title}** : ${cleanClip(f.snippet, 220)}`).join('\n');
+          const linkLine = primary.url ? `\n\n*Source : [${primary.title}](${primary.url})*` : '';
+          parts.push(`**${primary.title}**\n\n${cleanClip(primary.snippet, 920)}${extras ? `\n\n${extras}` : ''}${linkLine}`);
+        } else {
+          parts.push(
+            fr
+              ? `Aucune source web directe trouvée pour « ${d.query} ». Activez le **Cerveau Neural Local (Qwen 2.5)** ou connectez **Ollama** pour un raisonnement génératif complet.`
+              : `No direct web encyclopedia match found for "${d.query}". Activate the **Local Neural Brain (Qwen 2.5)** or connect **Ollama** for full generative reasoning.`
+          );
+        }
       } else if (r.tool === 'media.transpose') {
         if (d.kind === 'youtube') {
           const chNote = d.chapters?.length
@@ -188,79 +207,80 @@ export class IntelligenceRouter {
             : '';
           parts.push(
             fr
-              ? `Vidéo YouTube transposée : « ${d.title} » par ${d.author}.${chNote} Les données transparentes sont prêtes pour vos questions.`
-              : `Transposed YouTube video "${d.title}" by ${d.author}.${chNote} Transparent data is indexed and ready for questions.`
+              ? `**Vidéo YouTube transposée :** « ${d.title} » par ${d.author}.${chNote}\n\nLes données transparentes sont indexées et prêtes pour vos questions.`
+              : `**Transposed YouTube video:** "${d.title}" by ${d.author}.${chNote}\n\nTransparent data is indexed and ready for questions.`
           );
         } else if (d.kind === 'arxiv') {
           parts.push(
             fr
-              ? `Article arXiv transposé : « ${d.title} » (${d.author}, ${d.published}). Résumé indexé en mémoire locale.`
-              : `Transposed arXiv paper "${d.title}" (${d.author}, ${d.published}). Abstract indexed into local memory.`
+              ? `**Article arXiv transposé :** « ${d.title} » (${d.author}, ${d.published}).\n\n${(d.description || '').slice(0, 420)}`
+              : `**Transposed arXiv paper:** "${d.title}" (${d.author}, ${d.published}).\n\n${(d.description || '').slice(0, 420)}`
           );
         } else if (d.kind === 'github') {
           parts.push(
             fr
-              ? `Dépôt GitHub transposé : ${d.title} (${d.stats?.language || 'Multi'}, ${d.stats?.stars ?? 0} étoiles).`
-              : `Transposed GitHub repository ${d.title} (${d.stats?.language || 'Multi'}, ${d.stats?.stars ?? 0} stars).`
+              ? `**Dépôt GitHub transposé :** ${d.title} (${d.stats?.language || 'Multi'}, ${d.stats?.stars ?? 0} étoiles).\n\n${d.description || ''}`
+              : `**Transposed GitHub repository:** ${d.title} (${d.stats?.language || 'Multi'}, ${d.stats?.stars ?? 0} stars).\n\n${d.description || ''}`
           );
         } else {
           parts.push(
             fr
-              ? `Source transposée : « ${d.title} » (${d.wordCount || 0} mots) indexée en mémoire (${d.memoryId}).`
-              : `Transposed "${d.title}" (${d.wordCount || 0} words) and indexed it into semantic memory (${d.memoryId}).`
+              ? `**Source transposée :** « ${d.title} » (${d.wordCount || 0} mots) indexée en mémoire (\`${d.memoryId}\`).`
+              : `**Transposed source:** "${d.title}" (${d.wordCount || 0} words) indexed into semantic memory (\`${d.memoryId}\`).`
           );
         }
       } else if (r.tool === 'fs.search') {
+        const preview = (d.matches || []).slice(0, 6).map((m) => `- \`${m.file}:${m.line}\` — ${m.preview}`).join('\n');
         parts.push(
           fr
-            ? `Recherche dans le code (« ${d.query} ») : ${d.matchCount} correspondance(s) trouvée(s).`
-            : `Workspace search for "${d.query}" found ${d.matchCount} match(es).`
+            ? `**Recherche dans le code (« ${d.query} ») :** ${d.matchCount} correspondance(s).\n${preview}`
+            : `**Workspace search ("${d.query}"):** ${d.matchCount} match(es).\n${preview}`
         );
       } else if (r.tool === 'fs.list') {
-        const names = (d.entries || []).slice(0, 8).map((e) => e.name).join(', ');
+        const names = (d.entries || []).slice(0, 12).map((e) => `\`${e.name}${e.type === 'dir' ? '/' : ''}\``).join(', ');
         parts.push(
           fr
-            ? `${d.count} éléments dans ${d.path} : ${names}${d.count > 8 ? '…' : ''}.`
-            : `Found ${d.count} entries in ${d.path}: ${names}${d.count > 8 ? '…' : ''}.`
+            ? `**${d.count} éléments dans \`${d.path}\` :** ${names}${d.count > 12 ? '…' : ''}`
+            : `**${d.count} entries in \`${d.path}\`:** ${names}${d.count > 12 ? '…' : ''}`
         );
       } else if (r.tool === 'fs.read') {
         parts.push(
           fr
-            ? `Fichier chargé : ${d.path} (${d.lines} lignes, ${d.bytes} octets).`
-            : `Loaded ${d.path} (${d.lines} lines, ${d.bytes} bytes).`
+            ? `**Fichier chargé :** \`${d.path}\` (${d.lines} lignes, ${d.bytes} octets).`
+            : `**Loaded file:** \`${d.path}\` (${d.lines} lines, ${d.bytes} bytes).`
         );
       } else if (r.tool === 'notes.create') {
-        parts.push(fr ? `Note Markdown enregistrée dans le coffre local : ${d.fileName}.` : `Saved Markdown note to local vault: ${d.fileName}.`);
+        parts.push(fr ? `**Note Markdown enregistrée :** \`${d.fileName}\`.` : `**Saved Markdown note:** \`${d.fileName}\`.`);
       } else if (r.tool === 'notes.list') {
-        parts.push(fr ? `${d.count} note(s) dans votre coffre Markdown local.` : `${d.count} note(s) stored in your local Markdown vault.`);
+        parts.push(fr ? `**${d.count} note(s)** dans votre coffre Markdown local.` : `**${d.count} note(s)** stored in your local Markdown vault.`);
       } else if (r.tool === 'workflow.run') {
         parts.push(
           fr
-            ? `Workflow « ${d.name} » exécuté avec succès (${d.stepsExecuted} étapes complétées).`
-            : `Workflow "${d.name}" completed (${d.stepsExecuted} autonomous steps executed).`
+            ? `**Playbook « ${d.name} » exécuté** (${d.stepsExecuted} étapes autonomes complétées).`
+            : `**Playbook "${d.name}" completed** (${d.stepsExecuted} autonomous steps executed).`
         );
       } else if (r.tool === 'shell.exec') {
-        const out = (d.stdout || d.stderr || '').trim().split('\n').slice(0, 3).join(' | ');
+        const out = (d.stdout || d.stderr || '').trim().slice(0, 600);
         parts.push(
           fr
-            ? `Commande exécutée (code ${d.exitCode}, ${d.durationMs} ms) : ${out || 'aucune sortie'}.`
-            : `Command completed (exit ${d.exitCode}, ${d.durationMs} ms): ${out || 'no output'}.`
+            ? `**Commande exécutée** (code ${d.exitCode}, ${d.durationMs} ms) :\n\`\`\`\n${out || '(aucune sortie)'}\n\`\`\``
+            : `**Command completed** (exit ${d.exitCode}, ${d.durationMs} ms):\n\`\`\`\n${out || '(no output)'}\n\`\`\``
         );
       } else if (r.tool === 'math.eval') {
-        parts.push(fr ? `Résultat exact : ${d.expression} = ${d.result}.` : `Exact result: ${d.expression} = ${d.result}.`);
+        parts.push(fr ? `**Résultat exact :** \`${d.expression}\` = **${d.result}**` : `**Exact result:** \`${d.expression}\` = **${d.result}**`);
       } else if (r.tool === 'memory.save') {
-        parts.push(fr ? `Mémorisé localement (${d.id}) : « ${d.title} ».` : `Committed to local memory (${d.id}): "${d.title}".`);
+        parts.push(fr ? `**Mémorisé localement** (\`${d.id}\`) : ${d.title}` : `**Committed to local memory** (\`${d.id}\`): ${d.title}`);
       } else if (r.tool === 'mission.create') {
         parts.push(
           fr
-            ? `Mission autonome 24/7 armée : « ${d.mission.name} » toutes les ${d.mission.intervalSec}s.`
-            : `24/7 autonomous mission armed: "${d.mission.name}" every ${d.mission.intervalSec}s.`
+            ? `**Mission autonome 24/7 armée :** « ${d.mission.name} » toutes les \`${d.mission.intervalSec}s\`.`
+            : `**24/7 autonomous mission armed:** "${d.mission.name}" every \`${d.mission.intervalSec}s\`.`
         );
       } else if (r.tool === 'mission.list') {
         parts.push(
           fr
-            ? `${d.missions.length} mission(s) 24/7 active(s) dans le démon local.`
-            : `${d.missions.length} autonomous 24/7 mission(s) registered in the local daemon.`
+            ? `**${d.missions.length} mission(s) 24/7** active(s) dans le démon local.`
+            : `**${d.missions.length} autonomous 24/7 mission(s)** registered in the local daemon.`
         );
       }
     }
@@ -268,26 +288,26 @@ export class IntelligenceRouter {
     if (!parts.length && imageDataUrl) {
       parts.push(
         fr
-          ? `Capture visuelle transposée et verrouillée. Connectez un modèle vision local Ollama (llama3.2-vision ou llava) ou un endpoint multimodal dans « Link » pour une interprétation visuelle approfondie.`
-          : `Live visual frame captured and transposed. Connect a local Ollama vision model (llama3.2-vision, qwen2.5vl, or llava) or a multimodal endpoint in Link for deep visual reasoning.`
+          ? `**Capture visuelle verrouillée.** Connectez un modèle vision local Ollama (\`llama3.2-vision\`, \`qwen2.5vl\` ou \`llava\`) ou un endpoint multimodal dans *Link* pour une interprétation visuelle approfondie.`
+          : `**Visual frame locked.** Connect a local Ollama vision model (\`llama3.2-vision\`, \`qwen2.5vl\`, or \`llava\`) or a multimodal endpoint in *Link* for deep visual reasoning.`
       );
     }
 
     if (!parts.length && memoryHits.length > 0) {
       const top = memoryHits[0];
-      const snippet = (top.content || '').replace(/\s+/g, ' ').slice(0, 320);
+      const snippet = (top.content || '').replace(/\s+/g, ' ').slice(0, 520);
       parts.push(
         fr
-          ? `D’après votre mémoire sémantique locale (« ${top.title} ») : ${snippet}`
-          : `From local semantic memory ("${top.title}"): ${snippet}`
+          ? `**Mémoire sémantique locale (« ${top.title} ») :**\n\n${snippet}`
+          : `**From local semantic memory ("${top.title}"):**\n\n${snippet}`
       );
     }
 
     if (!parts.length) {
       return fr
-        ? `Majoris 2.0 opérationnel. Demandez une recherche web ou arXiv, transposez une vidéo YouTube ou un fichier sur le noyau, lancez du code Python ou JavaScript, inspectez Git ou armez une mission 24/7.`
-        : `Majoris 2.0 ready. Run multi-source web or arXiv research, transpose any YouTube video or local file onto the core, execute Python or JavaScript code, audit Git, capture live vision, or arm a 24/7 mission.`;
+        ? `Bonjour. Je suis **MAJORIS 2.0**, votre système d'intelligence autonome local.\n\nPosez n'importe quelle question, déposez **vos propres vidéos, liens YouTube, images ou fichiers** sur le noyau central, exécutez du Python/shell ou activez le **Cerveau Neural Local (Qwen 2.5)** / **Ollama** pour un raisonnement génératif illimité.`
+        : `Hello. I am **MAJORIS 2.0**, your local-first autonomous intelligence OS.\n\nAsk any question, drop **your own videos, YouTube links, images, or files** onto the central core, execute Python/shell tools, or activate the **Local Neural Brain (Qwen 2.5)** / **Ollama** for unrestricted local reasoning.`;
     }
-    return parts.join(' ');
+    return parts.join('\n\n');
   }
 }

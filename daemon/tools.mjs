@@ -356,16 +356,38 @@ export function createToolRegistry({
         const wikiLang = lang === 'fr' ? 'fr' : 'en';
         const findings = [];
 
+        const cleanedTopic = q
+          .replace(/^(?:please\s+|explain\s+|what is\s+|what are\s+|who is\s+|who was\s+|how does\s+|define\s+|explique(?:[- ]moi)?\s+|dis[- ]moi\s+|parle[- ]moi\s+(?:de\s+|du\s+|des\s+|d')?|qu'est[- ]ce que?\s+|c'est quoi\s+|qui est\s+|comment fonctionne(?:nt)?\s+)/i, '')
+          .replace(/^(?:a\s+|an\s+|the\s+|le\s+|la\s+|les\s+|un\s+|une\s+|des\s+|l')/i, '')
+          .replace(/[?!.]+$/g, '')
+          .trim() || q;
+
+        const wikiFetch = async () => {
+          const sRes = await fetch(`https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanedTopic)}&srlimit=2&format=json`, {
+            headers: { 'User-Agent': 'Majoris/2.1 Research Agent' },
+            signal: AbortSignal.timeout(4500),
+          });
+          if (!sRes.ok) return null;
+          const sj = await sRes.json();
+          const hit = sj.query?.search?.[0]?.title;
+          if (!hit) return null;
+          const eRes = await fetch(`https://${wikiLang}.wikipedia.org/w/api.php?action=query&prop=extracts|info&inprop=url&exintro=1&explaintext=1&titles=${encodeURIComponent(hit)}&format=json`, {
+            headers: { 'User-Agent': 'Majoris/2.1 Research Agent' },
+            signal: AbortSignal.timeout(4500),
+          });
+          if (!eRes.ok) return null;
+          const ej = await eRes.json();
+          const page = Object.values(ej.query?.pages || {})[0];
+          return page?.extract ? { title: page.title, extract: page.extract, url: page.fullurl || '' } : null;
+        };
+
         const [wikiRes, ddgRes, arxivRes] = await Promise.allSettled([
-          fetch(`https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.replace(/\s+/g, '_'))}`, {
+          wikiFetch(),
+          fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(cleanedTopic)}&format=json&no_html=1&skip_disambig=1`, {
             headers: { 'User-Agent': 'Majoris/2.1 Research Agent' },
             signal: AbortSignal.timeout(5000),
           }).then((r) => (r.ok ? r.json() : null)),
-          fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, {
-            headers: { 'User-Agent': 'Majoris/2.1 Research Agent' },
-            signal: AbortSignal.timeout(5000),
-          }).then((r) => (r.ok ? r.json() : null)),
-          fetch(`https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&start=0&max_results=3`, {
+          fetch(`https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(cleanedTopic)}&start=0&max_results=2`, {
             headers: { 'User-Agent': 'Majoris/2.1 Research Agent' },
             signal: AbortSignal.timeout(5500),
           }).then((r) => (r.ok ? r.text() : '')),
@@ -375,8 +397,8 @@ export function createToolRegistry({
           findings.push({
             source: 'Wikipedia',
             title: wikiRes.value.title,
-            url: wikiRes.value.content_urls?.desktop?.page || '',
-            snippet: wikiRes.value.extract.slice(0, 700),
+            url: wikiRes.value.url,
+            snippet: wikiRes.value.extract.slice(0, 1100),
           });
         }
         if (ddgRes.status === 'fulfilled' && ddgRes.value) {

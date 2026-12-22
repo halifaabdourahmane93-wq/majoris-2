@@ -1,26 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="obsidian" cx="50%" cy="46%" r="54%">
-      <stop offset="0%" stop-color="#111926"/>
-      <stop offset="65%" stop-color="#070a10"/>
-      <stop offset="100%" stop-color="#030508"/>
+    <radialGradient id="void" cx="50%" cy="50%" r="54%">
+      <stop offset="0%" stop-color="#1b1205"/>
+      <stop offset="55%" stop-color="#080604"/>
+      <stop offset="100%" stop-color="#020306"/>
     </radialGradient>
-    <linearGradient id="platinum" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f1f5f9"/>
-      <stop offset="50%" stop-color="#8ab8e6"/>
-      <stop offset="100%" stop-color="#4b607a"/>
+    <radialGradient id="goldCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fff8e6"/>
+      <stop offset="28%" stop-color="#ffc75f" stop-opacity="0.92"/>
+      <stop offset="65%" stop-color="#f59e0b" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe29f"/>
+      <stop offset="50%" stop-color="#f5a623"/>
+      <stop offset="100%" stop-color="#72c8ff"/>
     </linearGradient>
-    <radialGradient id="optic" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
-      <stop offset="35%" stop-color="#7cc4ff" stop-opacity="0.55"/>
-      <stop offset="100%" stop-color="#7cc4ff" stop-opacity="0"/>
-    </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#obsidian)"/>
-  <rect x="8" y="8" width="496" height="496" rx="108" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="2"/>
-  <circle cx="256" cy="256" r="176" fill="none" stroke="url(#platinum)" stroke-width="5" stroke-dasharray="110 24 18 24"/>
-  <circle cx="256" cy="256" r="132" fill="none" stroke="rgba(238,242,247,0.34)" stroke-width="2"/>
-  <circle cx="256" cy="256" r="88" fill="none" stroke="rgba(124,196,255,0.48)" stroke-width="2.5" stroke-dasharray="44 16"/>
-  <circle cx="256" cy="256" r="54" fill="url(#optic)"/>
-  <circle cx="256" cy="256" r="14" fill="#f8fafc"/>
+  <rect width="512" height="512" rx="112" fill="url(#void)"/>
+  <circle cx="256" cy="256" r="186" fill="none" stroke="url(#goldRing)" stroke-width="5" stroke-dasharray="104 22 16 22" opacity="0.9"/>
+  <circle cx="256" cy="256" r="144" fill="none" stroke="#ffd27d" stroke-width="2" stroke-dasharray="60 14" opacity="0.65"/>
+  <circle cx="256" cy="256" r="102" fill="none" stroke="#72c8ff" stroke-width="1.8" opacity="0.45"/>
+  <circle cx="256" cy="256" r="88" fill="url(#goldCore)"/>
+  <circle cx="256" cy="256" r="18" fill="#fffaf0"/>
 </svg>
