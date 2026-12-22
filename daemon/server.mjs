@@ -1,6 +1,6 @@
-// MAJORIS 2.0 — Zero-Dependency Local OS HTTP + Server-Sent Events (SSE) Daemon Server.
-// Serves the Spatial Holographic J.A.R.V.I.S. PWA, exposes full local REST APIs,
-// streams live Glass-Box thought/tool events via SSE, and bridges Android/iPhone over LAN.
+// MAJORIS 2.0 — Zero-Dependency Local OS HTTP + SSE + Neural TTS + MCP JSON-RPC 2.0 Server.
+// Serves the Spatial PWA, exposes 18 local OS tools, streams live Glass-Box telemetry via SSE,
+// provides Neural TTS audio synthesis, bridges Android/iPhone over LAN, and speaks MCP JSON-RPC 2.0.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -9,9 +9,10 @@ import { fileURLToPath } from 'node:url';
 
 import { MemoryGraph } from './memory.mjs';
 import { MissionScheduler } from './scheduler.mjs';
-import { createToolRegistry } from './tools.mjs';
-import { IntelligenceRouter } from './llm.mjs';
+import { createToolRegistry, WORKFLOW_CATALOG } from './tools.mjs';
+import { IntelligenceRouter, PERSONAS } from './llm.mjs';
 import { MajorisAgent } from './agent.mjs';
+import { NeuralVoiceEngine } from './tts.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -33,7 +34,7 @@ function readBody(req) {
     let data = '';
     req.on('data', (chunk) => {
       data += chunk;
-      if (data.length > 5 * 1024 * 1024) {
+      if (data.length > 10 * 1024 * 1024) {
         req.destroy();
         reject(new Error('Payload too large'));
       }
@@ -52,6 +53,7 @@ export function createMajorisServer({
   workspaceRoot = process.cwd(),
   memoryPath = null,
   missionsPath = null,
+  notesDir = undefined,
   authToken = process.env.MAJORIS_TOKEN || '',
 } = {}) {
   const sseClients = new Set();
@@ -64,15 +66,16 @@ export function createMajorisServer({
 
   const memory = new MemoryGraph(memoryPath);
   const router = new IntelligenceRouter();
+  const tts = new NeuralVoiceEngine();
   let agent = null;
 
   const scheduler = new MissionScheduler({
     filePath: missionsPath,
     onEvent: broadcast,
-    onRunMission: async (mission) => agent.run(mission.prompt),
+    onRunMission: async (mission) => agent.run(mission.prompt, { persona: 'sentinel' }),
   });
 
-  const tools = createToolRegistry({ memory, scheduler, workspaceRoot });
+  const tools = createToolRegistry({ memory, scheduler, workspaceRoot, ...(notesDir ? { notesDir } : {}) });
   agent = new MajorisAgent({ tools, memory, scheduler, router, onTrace: broadcast });
 
   const json = (res, status, obj) => {
@@ -98,7 +101,6 @@ export function createMajorisServer({
       return;
     }
 
-    // Optional token auth when exposed over LAN to smartphone
     if (authToken && url.pathname.startsWith('/api/')) {
       const provided = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || url.searchParams.get('token');
       if (provided !== authToken) {
@@ -122,17 +124,25 @@ export function createMajorisServer({
       }
 
       if (req.method === 'GET' && url.pathname === '/api/status') {
-        const telemetry = await tools['sys.telemetry'].run();
-        const llm = await router.probeLocalModels();
+        const [telemetry, llm, voiceStatus] = await Promise.all([
+          tools['sys.telemetry'].run(),
+          router.probeLocalModels(),
+          tts.probe(),
+        ]);
         return json(res, 200, {
           name: 'MAJORIS 2.0',
+          version: '2.1.0',
           online: true,
           daemon: true,
           llm,
+          voice: voiceStatus,
           telemetry,
+          personas: Object.keys(PERSONAS),
+          workflowsCount: WORKFLOW_CATALOG.length,
           memoryCount: memory.items.length,
           missionsCount: scheduler.list().length,
           toolNames: Object.keys(tools),
+          mcpEndpoint: '/api/mcp',
         });
       }
 
@@ -140,16 +150,71 @@ export function createMajorisServer({
         const body = await readBody(req);
         const result = await agent.run(body.prompt || '', {
           lang: body.lang || 'auto',
+          persona: body.persona || 'core',
+          imageDataUrl: body.imageDataUrl || '',
           llmConfig: body.llmConfig || {},
         });
         return json(res, 200, result);
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/vision') {
+        const body = await readBody(req);
+        const result = await agent.run(body.prompt || 'Analyze this live visual frame in detail.', {
+          lang: body.lang || 'auto',
+          persona: body.persona || 'core',
+          imageDataUrl: body.imageDataUrl || '',
+          llmConfig: body.llmConfig || {},
+        });
+        return json(res, 200, result);
+      }
+
+      // --- Studio-Grade Natural Neural Voice Synthesis (Kokoro / OpenAI HD / ElevenLabs) ---
+      if (req.method === 'GET' && url.pathname === '/api/tts/status') {
+        return json(res, 200, await tts.probe());
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/tts') {
+        const body = await readBody(req);
+        const audio = await tts.synthesize(body);
+        if (!audio) {
+          return json(res, 204, { fallback: 'browser-neural' });
+        }
+        res.writeHead(200, {
+          'Content-Type': audio.contentType,
+          'X-Majoris-Voice-Provider': audio.provider,
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(audio.buffer);
+        return;
+      }
+
+      // --- Multi-Step Autonomous Workflow Playbooks ---
+      if (req.method === 'GET' && url.pathname === '/api/workflows') {
+        return json(res, 200, { workflows: WORKFLOW_CATALOG });
+      }
+
+      if (req.method === 'POST' && url.pathname.match(/^\/api\/workflows\/[^/]+\/run$/)) {
+        const workflowId = decodeURIComponent(url.pathname.split('/')[3]);
+        const body = await readBody(req);
+        const result = await agent.run(`workflow:${workflowId} ${body.topic || ''}`.trim(), {
+          lang: body.lang || 'auto',
+          persona: body.persona || 'core',
+          llmConfig: body.llmConfig || {},
+        });
+        return json(res, 200, result);
+      }
+
+      // --- Multimodal Transposer ---
       if (req.method === 'POST' && url.pathname === '/api/transpose') {
         const body = await readBody(req);
         const result = await tools['media.transpose'].run(body);
         broadcast({ type: 'transposed', result });
         return json(res, 200, result);
+      }
+
+      // --- Persistent Semantic Memory & Interactive Knowledge Graph ---
+      if (req.method === 'GET' && url.pathname === '/api/memory/graph') {
+        return json(res, 200, await tools['memory.graph'].run());
       }
 
       if (req.method === 'GET' && url.pathname === '/api/memory') {
@@ -168,6 +233,12 @@ export function createMajorisServer({
         return json(res, 200, { deleted: memory.remove(id) });
       }
 
+      // --- Local Markdown Notes Vault ---
+      if (req.method === 'GET' && url.pathname === '/api/notes') {
+        return json(res, 200, await tools['notes.list'].run());
+      }
+
+      // --- 24/7 Autonomous Background Missions ---
       if (req.method === 'GET' && url.pathname === '/api/missions') {
         return json(res, 200, { missions: scheduler.list() });
       }
@@ -195,7 +266,52 @@ export function createMajorisServer({
         return json(res, 200, { deleted: scheduler.remove(id) });
       }
 
-      // --- Static PWA & Holographic HUD Assets ---
+      // --- Model Context Protocol (MCP) JSON-RPC 2.0 Bridge ---
+      if (req.method === 'POST' && url.pathname === '/api/mcp') {
+        const rpc = await readBody(req);
+        const id = rpc.id ?? null;
+        if (rpc.method === 'initialize') {
+          return json(res, 200, {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              protocolVersion: '2024-11-05',
+              serverInfo: { name: 'majoris-2', version: '2.1.0' },
+              capabilities: { tools: {} },
+            },
+          });
+        }
+        if (rpc.method === 'tools/list') {
+          return json(res, 200, {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              tools: Object.entries(tools).map(([name, def]) => ({
+                name,
+                description: def.description,
+                inputSchema: { type: 'object', additionalProperties: true },
+              })),
+            },
+          });
+        }
+        if (rpc.method === 'tools/call') {
+          const toolName = rpc.params?.name;
+          const toolArgs = rpc.params?.arguments || {};
+          if (!tools[toolName]) {
+            return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
+          }
+          const output = await tools[toolName].run(toolArgs);
+          broadcast({ phase: 'tool.result', tool: `mcp:${toolName}`, ok: true, durationMs: 1, thought: `External MCP client invoked ${toolName}` });
+          return json(res, 200, {
+            jsonrpc: '2.0',
+            id,
+            result: { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] },
+          });
+        }
+        return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: `Unsupported MCP method: ${rpc.method}` } });
+      }
+
+      // --- Static PWA & Spatial HUD Assets ---
       let rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
       const safePath = path.normalize(path.join(ROOT_DIR, rel));
       if (!safePath.startsWith(ROOT_DIR)) return json(res, 403, { error: 'Forbidden' });
@@ -220,8 +336,9 @@ export function createMajorisServer({
     scheduler,
     tools,
     router,
+    tts,
     async start() {
-      await router.probeLocalModels();
+      await Promise.all([router.probeLocalModels(), tts.probe()]);
       scheduler.start();
       return new Promise((resolve) => {
         server.listen(port, host, () => {

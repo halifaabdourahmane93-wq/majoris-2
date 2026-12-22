@@ -1,19 +1,20 @@
-// MAJORIS 2.0 — 60fps Multicolor 3D Holographic J.A.R.V.I.S. Arc-Core Engine.
-// Renders a full-screen deep-black spatial environment with:
-//   - Perspective-projected 3D Fibonacci geodesic core & glowing neural filaments
-//   - 6 counter-rotating 3D prismatic gyroscopic HUD rings (cyan, gold, magenta, emerald, cobalt)
-//   - 96-bar circular live voice & cognitive FFT waveform halo
-//   - Interactive drag-to-core magnetic target lock reticle & prismatic transposition shockwaves
+// MAJORIS 2.0 — 60fps Spatial Obsidian & Optical Platinum Volumetric Neural Core.
+// Architectural monochrome-platinum and surgical ice-sapphire 3D rendering engine:
+//   - 160-vertex perspective-projected 3D Fibonacci geodesic neural lattice with depth-sorted filaments
+//   - Precision aerospace azimuth dial with calibrated degree ticks and subtle gimbal meridians
+//   - Organic continuous harmonic acoustic ribbon synced live to mic or natural neural voice playback
+//   - Magnetic drag-to-core optical capture reticle and low-glare volumetric bloom
 
 const TAU = Math.PI * 2;
 
-const STATE_PALETTES = {
-  idle: { primary: [0, 240, 255], secondary: [255, 184, 0], tertiary: [255, 46, 147], speed: 1.0, energy: 0.22 },
-  listening: { primary: [0, 255, 170], secondary: [0, 240, 255], tertiary: [59, 130, 246], speed: 1.85, energy: 0.72 },
-  thinking: { primary: [255, 184, 0], secondary: [255, 46, 147], tertiary: [0, 240, 255], speed: 2.6, energy: 0.85 },
-  speaking: { primary: [0, 240, 255], secondary: [124, 58, 237], tertiary: [0, 255, 170], speed: 1.9, energy: 0.8 },
-  transposing: { primary: [255, 46, 147], secondary: [255, 184, 0], tertiary: [0, 240, 255], speed: 3.4, energy: 1.0 },
-  mission: { primary: [59, 130, 246], secondary: [0, 255, 170], tertiary: [255, 184, 0], speed: 1.6, energy: 0.6 },
+// Restrained industrial-grade monochrome platinum + optical ice-sapphire + warm tungsten
+const STATE_PROFILES = {
+  idle:        { primary: [152, 198, 240], accent: [226, 234, 244], muted: [92, 114, 142],  speed: 0.65, energy: 0.16 },
+  listening:   { primary: [118, 206, 255], accent: [244, 248, 255], muted: [122, 168, 212], speed: 1.25, energy: 0.62 },
+  thinking:    { primary: [212, 163, 89],  accent: [238, 224, 198], muted: [130, 148, 174], speed: 1.75, energy: 0.70 },
+  speaking:    { primary: [136, 196, 250], accent: [248, 251, 255], muted: [108, 146, 186], speed: 1.35, energy: 0.68 },
+  transposing: { primary: [176, 218, 255], accent: [255, 255, 255], muted: [134, 168, 204], speed: 2.15, energy: 0.84 },
+  mission:     { primary: [132, 188, 224], accent: [214, 230, 242], muted: [104, 134, 164], speed: 1.05, energy: 0.44 },
 };
 
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -29,23 +30,23 @@ export class HolographicArcCore {
     this.h = 0;
     this.cx = 0;
     this.cy = 0;
-    this.baseR = 130;
+    this.baseR = 136;
 
-    this.col1 = [...STATE_PALETTES.idle.primary];
-    this.col2 = [...STATE_PALETTES.idle.secondary];
-    this.col3 = [...STATE_PALETTES.idle.tertiary];
-    this.speed = 1.0;
-    this.energy = 0.22;
-    this.dropHover = 0; // 0..1 when user drags a file/card onto the Arc-Core
+    this.col1 = [...STATE_PROFILES.idle.primary];
+    this.col2 = [...STATE_PROFILES.idle.accent];
+    this.col3 = [...STATE_PROFILES.idle.muted];
+    this.speed = 0.65;
+    this.energy = 0.16;
+    this.dropHover = 0;
     this.pointer = { x: 0, y: 0 };
     this.audioLevel = 0;
     this.spectrum = new Float32Array(96);
-    this.shockwaves = [];
+    this.ripples = [];
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // 110 points on a 3D Fibonacci geodesic sphere
+    // 160-vertex 3D Fibonacci geodesic lattice for crisp architectural density
     this.spherePts = [];
-    const N = 110;
+    const N = 160;
     const golden = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < N; i++) {
       const y = 1 - (i / (N - 1)) * 2;
@@ -55,17 +56,16 @@ export class HolographicArcCore {
         x: Math.cos(theta) * r,
         y,
         z: Math.sin(theta) * r,
-        hueShift: i / N,
+        tier: i % 5 === 0 ? 1 : 0,
       });
     }
 
-    // 160 drifting multicolor ambient holographic particles
-    this.particles = Array.from({ length: 160 }, (_, i) => ({
+    // Restrained high-altitude dust micro-motifs (low opacity silver/slate)
+    this.dust = Array.from({ length: 72 }, (_, i) => ({
       angle: Math.random() * TAU,
-      dist: 0.45 + Math.random() * 1.9,
-      speed: (0.04 + Math.random() * 0.14) * (i % 2 ? 1 : -1),
-      size: 0.9 + Math.random() * 2.1,
-      slot: i % 3,
+      dist: 0.72 + Math.random() * 2.1,
+      speed: (0.014 + Math.random() * 0.045) * (i % 2 ? 1 : -1),
+      size: 0.65 + Math.random() * 1.1,
       phase: Math.random() * TAU,
     }));
 
@@ -83,12 +83,12 @@ export class HolographicArcCore {
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
     this.cx = this.w / 2;
-    this.cy = this.h * 0.47;
-    this.baseR = Math.max(76, Math.min(148, Math.min(this.w, this.h) * 0.185));
+    this.cy = this.h * 0.465;
+    this.baseR = Math.max(82, Math.min(156, Math.min(this.w, this.h) * 0.19));
   }
 
   setMode(mode) {
-    if (STATE_PALETTES[mode]) this.mode = mode;
+    if (STATE_PROFILES[mode]) this.mode = mode;
   }
 
   setDropTarget(active) {
@@ -106,19 +106,19 @@ export class HolographicArcCore {
       const step = Math.max(1, Math.floor(bins.length / this.spectrum.length));
       for (let i = 0; i < this.spectrum.length; i++) {
         const v = (bins[Math.min(bins.length - 1, i * step)] || 0) / 255;
-        this.spectrum[i] = lerp(this.spectrum[i], v, 0.35);
+        this.spectrum[i] = lerp(this.spectrum[i], v, 0.34);
       }
     }
   }
 
-  pulseShockwave(colorRgb = [0, 240, 255], count = 2) {
+  pulseShockwave(colorRgb = [152, 198, 240], count = 2) {
     for (let i = 0; i < count; i++) {
-      this.shockwaves.push({
-        r: this.baseR * (0.55 + i * 0.18),
-        maxR: Math.max(this.w, this.h) * 0.72,
-        alpha: 0.9 - i * 0.2,
-        color: i === 0 ? colorRgb : [255, 184, 0],
-        speed: 440 + i * 150,
+      this.ripples.push({
+        r: this.baseR * (0.78 + i * 0.14),
+        maxR: Math.max(this.w, this.h) * 0.62,
+        alpha: 0.48 - i * 0.14,
+        color: i === 0 ? colorRgb : [226, 234, 244],
+        speed: 320 + i * 110,
       });
     }
   }
@@ -137,29 +137,28 @@ export class HolographicArcCore {
     const dt = Math.min(0.05, (now - this._last) / 1000);
     this._last = now;
 
-    const pal = STATE_PALETTES[this.mode] || STATE_PALETTES.idle;
-    const ease = 1 - Math.exp(-dt * 4.2);
+    const prof = STATE_PROFILES[this.mode] || STATE_PROFILES.idle;
+    const ease = 1 - Math.exp(-dt * 3.8);
     for (let i = 0; i < 3; i++) {
-      this.col1[i] = lerp(this.col1[i], pal.primary[i], ease);
-      this.col2[i] = lerp(this.col2[i], pal.secondary[i], ease);
-      this.col3[i] = lerp(this.col3[i], pal.tertiary[i], ease);
+      this.col1[i] = lerp(this.col1[i], prof.primary[i], ease);
+      this.col2[i] = lerp(this.col2[i], prof.accent[i], ease);
+      this.col3[i] = lerp(this.col3[i], prof.muted[i], ease);
     }
-    this.speed = lerp(this.speed, pal.speed, ease);
-    this.energy = lerp(this.energy, Math.min(1, pal.energy + this.audioLevel * 0.55), ease);
+    this.speed = lerp(this.speed, prof.speed, ease);
+    this.energy = lerp(this.energy, Math.min(1, prof.energy + this.audioLevel * 0.6), ease);
     this.dropHover = lerp(this.dropHover, this._dropGoal || 0, 1 - Math.exp(-dt * 10));
 
-    const motionScale = this.reducedMotion ? 0.12 : 1;
+    const motionScale = this.reducedMotion ? 0.1 : 1;
     this.time += dt * this.speed * motionScale;
 
-    // Synthesize living cognitive waveform when live mic isn't actively driving spectrum
-    if (this.audioLevel < 0.02) {
+    if (this.audioLevel < 0.015) {
       for (let i = 0; i < this.spectrum.length; i++) {
         const a = (i / this.spectrum.length) * TAU;
-        const wave =
-          0.14 +
-          this.energy * 0.45 * (0.5 + 0.5 * Math.sin(a * 5 + this.time * 2.4)) +
-          this.energy * 0.28 * (0.5 + 0.5 * Math.cos(a * 9 - this.time * 3.7));
-        this.spectrum[i] = lerp(this.spectrum[i], wave, 0.16);
+        const harmonic =
+          0.08 +
+          this.energy * 0.28 * (0.5 + 0.5 * Math.sin(a * 4 + this.time * 1.9)) +
+          this.energy * 0.16 * (0.5 + 0.5 * Math.cos(a * 7 - this.time * 2.6));
+        this.spectrum[i] = lerp(this.spectrum[i], harmonic, 0.14);
       }
     }
 
@@ -170,137 +169,146 @@ export class HolographicArcCore {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 1. Pitch-black obsidian base + subtle chromatic radial core illumination
-    ctx.fillStyle = '#020409';
+    // 1. Matte deep obsidian spatial void with delicate radial optics
+    ctx.fillStyle = '#040609';
     ctx.fillRect(0, 0, this.w, this.h);
 
-    const cx = this.cx + this.pointer.x * 16;
-    const cy = this.cy + this.pointer.y * 12;
-    const R = this.baseR * (1 + this.dropHover * 0.14 + this.audioLevel * 0.08);
+    const cx = this.cx + this.pointer.x * 14;
+    const cy = this.cy + this.pointer.y * 10;
+    const R = this.baseR * (1 + this.dropHover * 0.11 + this.audioLevel * 0.06);
 
-    const bgGlow = ctx.createRadialGradient(cx, cy, R * 0.08, cx, cy, Math.max(this.w, this.h) * 0.58);
-    bgGlow.addColorStop(0, this.#rgb(this.col1, 0.19 + this.energy * 0.12));
-    bgGlow.addColorStop(0.28, this.#rgb(this.col3, 0.075));
-    bgGlow.addColorStop(0.58, this.#rgb(this.col2, 0.03));
-    bgGlow.addColorStop(1, 'rgba(2, 4, 9, 0)');
-    ctx.fillStyle = bgGlow;
+    const halo = ctx.createRadialGradient(cx, cy, R * 0.04, cx, cy, Math.max(this.w, this.h) * 0.54);
+    halo.addColorStop(0, this.#rgb(this.col1, 0.12 + this.energy * 0.09));
+    halo.addColorStop(0.32, this.#rgb(this.col3, 0.05));
+    halo.addColorStop(0.68, 'rgba(8, 12, 18, 0.015)');
+    halo.addColorStop(1, 'rgba(4, 6, 9, 0)');
+    ctx.fillStyle = halo;
     ctx.fillRect(0, 0, this.w, this.h);
 
-    // 2. Subtle Stark-style concentric holographic coordinate reticle
+    // 2. Architectural coordinate hairlines & precision azimuth rings
     ctx.save();
-    ctx.strokeStyle = 'rgba(0, 240, 255, 0.045)';
+    ctx.strokeStyle = 'rgba(226, 234, 244, 0.036)';
     ctx.lineWidth = 1;
-    for (let k = 1; k <= 4; k++) {
+    for (let k = 1; k <= 3; k++) {
       ctx.beginPath();
-      ctx.arc(cx, cy, R * (1.2 + k * 0.72), 0, TAU);
+      ctx.arc(cx, cy, R * (1.28 + k * 0.78), 0, TAU);
       ctx.stroke();
     }
-    // Crosshair meridian hairlines
     ctx.beginPath();
     ctx.moveTo(0, cy); ctx.lineTo(this.w, cy);
     ctx.moveTo(cx, 0); ctx.lineTo(cx, this.h);
     ctx.stroke();
+
+    // Precision watchmaker / aerospace 72-tick azimuth compass around outer bezel
+    const bezelR = R * 1.36;
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * TAU - Math.PI / 2;
+      const major = i % 6 === 0;
+      const inner = bezelR - (major ? 8 : 3.5);
+      ctx.strokeStyle = major ? this.#rgb(this.col2, 0.24) : 'rgba(226, 234, 244, 0.07)';
+      ctx.lineWidth = major ? 1.1 : 0.7;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+      ctx.lineTo(cx + Math.cos(a) * bezelR, cy + Math.sin(a) * bezelR);
+      ctx.stroke();
+    }
     ctx.restore();
 
-    // 3. Drifting multicolor holographic data particles
-    const cols = [this.col1, this.col2, this.col3];
-    for (const p of this.particles) {
-      p.angle += p.speed * dt * (this.reducedMotion ? 0.15 : 1);
-      const rad = R * (0.95 + p.dist * 1.45);
-      const px = cx + Math.cos(p.angle) * rad * 1.35;
-      const py = cy + Math.sin(p.angle) * rad * 0.78;
-      const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(this.time * 2.2 + p.phase));
-      ctx.fillStyle = this.#rgb(cols[p.slot], tw * 0.55);
+    // 3. Subtle monochrome silver dust motes
+    for (const p of this.dust) {
+      p.angle += p.speed * dt * (this.reducedMotion ? 0.1 : 1);
+      const rad = R * (1.05 + p.dist * 1.45);
+      const px = cx + Math.cos(p.angle) * rad * 1.32;
+      const py = cy + Math.sin(p.angle) * rad * 0.76;
+      const tw = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(this.time * 1.4 + p.phase));
+      ctx.fillStyle = this.#rgb(this.col2, tw * 0.22);
       ctx.beginPath();
       ctx.arc(px, py, p.size, 0, TAU);
       ctx.fill();
     }
 
-    // 4. Prismatic shockwaves (emitted on transposition / tool execution)
-    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
-      const sw = this.shockwaves[i];
+    // 4. Refined optical ripples on command / transposition
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      const sw = this.ripples[i];
       sw.r += sw.speed * dt;
-      sw.alpha = Math.max(0, 1 - sw.r / sw.maxR);
-      if (sw.alpha <= 0.01) { this.shockwaves.splice(i, 1); continue; }
-      ctx.strokeStyle = this.#rgb(sw.color, sw.alpha * 0.72);
-      ctx.lineWidth = 2.5 * sw.alpha + 0.5;
+      sw.alpha = Math.max(0, 1 - sw.r / sw.maxR) * 0.45;
+      if (sw.alpha <= 0.006) { this.ripples.splice(i, 1); continue; }
+      ctx.strokeStyle = this.#rgb(sw.color, sw.alpha);
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(cx, cy, sw.r, 0, TAU);
       ctx.stroke();
     }
 
-    // 5. 96-Bar Circular Multicolor Voice & Cognitive FFT Spectrum Halo
-    const barBase = R * 1.24;
+    // 5. Organic continuous harmonic acoustic waveform ribbons (replaces arcade equalizer bars)
+    const ribbonBase = R * 1.12;
     ctx.save();
-    for (let i = 0; i < this.spectrum.length; i++) {
-      const a = (i / this.spectrum.length) * TAU - Math.PI / 2;
-      const mag = this.spectrum[i];
-      const len = 5 + mag * R * 0.36;
-      const mix = i / this.spectrum.length;
-      const col = mix < 0.33 ? this.col1 : mix < 0.66 ? this.col2 : this.col3;
-      const x1 = cx + Math.cos(a) * barBase;
-      const y1 = cy + Math.sin(a) * barBase;
-      const x2 = cx + Math.cos(a) * (barBase + len);
-      const y2 = cy + Math.sin(a) * (barBase + len);
-      ctx.strokeStyle = this.#rgb(col, 0.24 + mag * 0.72);
-      ctx.lineWidth = 2;
+    for (let layer = 0; layer < 2; layer++) {
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
+      const scale = layer === 0 ? 1 : 0.65;
+      const phaseOffset = layer * 0.45;
+      for (let i = 0; i <= this.spectrum.length; i++) {
+        const idx = i % this.spectrum.length;
+        const a = (idx / this.spectrum.length) * TAU - Math.PI / 2 + phaseOffset;
+        const amp = this.spectrum[idx] * R * 0.24 * scale;
+        const r = ribbonBase + amp * Math.sin(idx * 0.5 + this.time * 2.2) + (layer === 0 ? 4 : -4);
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = layer === 0
+        ? this.#rgb(this.col1, 0.34 + this.energy * 0.32)
+        : this.#rgb(this.col2, 0.16 + this.energy * 0.18);
+      ctx.lineWidth = layer === 0 ? 1.25 : 0.85;
       ctx.stroke();
     }
     ctx.restore();
 
-    // 6. Six Counter-Rotating 3D Gyroscopic Plasma Rings (J.A.R.V.I.S. signature!)
+    // 6. Three ultra-fine precision 3D gimbal rings (monochrome platinum + optical sapphire)
     const rings = [
-      { rad: R * 1.12, tiltX: 0.58, tiltY: 0.25, rot: this.time * 0.65, col: this.col1, dash: [28, 12, 6, 10], width: 2.2 },
-      { rad: R * 1.02, tiltX: -0.72, tiltY: 0.52, rot: -this.time * 0.9, col: this.col2, dash: [42, 16], width: 1.8 },
-      { rad: R * 0.92, tiltX: 0.32, tiltY: -0.82, rot: this.time * 1.25, col: this.col3, dash: [14, 10, 4, 8], width: 1.7 },
-      { rad: R * 1.38, tiltX: 0.14, tiltY: 0.08, rot: -this.time * 0.3, col: this.col1, dash: [6, 14], width: 1.1 },
-      { rad: R * 1.54, tiltX: 0.0, tiltY: 0.0, rot: this.time * 0.22, col: this.col2, dash: [80, 34, 14, 34], width: 1.25 },
-      { rad: R * 0.72, tiltX: 1.05, tiltY: -0.4, rot: -this.time * 1.55, col: this.col3, dash: [20, 8], width: 1.5 },
+      { rad: R * 1.04, tiltX: 0.54, tiltY: 0.22, rot: this.time * 0.42, col: this.col2, alpha: 0.28, dash: [44, 18, 6, 18], width: 1.0 },
+      { rad: R * 0.96, tiltX: -0.68, tiltY: 0.48, rot: -this.time * 0.55, col: this.col1, alpha: 0.34, dash: [28, 16], width: 1.15 },
+      { rad: R * 1.24, tiltX: 0.18, tiltY: -0.34, rot: this.time * 0.24, col: this.col3, alpha: 0.22, dash: [6, 12], width: 0.85 },
     ];
+    for (const rg of rings) this.#drawTiltedRing(ctx, cx, cy, rg);
 
-    for (const rg of rings) {
-      this.#drawTiltedRing(ctx, cx, cy, rg);
-    }
-
-    // 7. 3D Projected Geodesic Fibonacci Neural Sphere Core
-    const ay = this.time * 0.52 + this.pointer.x * 0.8;
-    const ax = this.time * 0.28 + this.pointer.y * 0.6;
+    // 7. 160-Vertex 3D Perspective Geodesic Neural Lattice
+    const ay = this.time * 0.34 + this.pointer.x * 0.72;
+    const ax = this.time * 0.18 + this.pointer.y * 0.52;
     const cosY = Math.cos(ay), sinY = Math.sin(ay);
     const cosX = Math.cos(ax), sinX = Math.sin(ax);
-    const coreR = R * 0.64;
+    const coreR = R * 0.68;
 
     const proj = this.spherePts.map((pt) => {
-      // Rotate Y then X
       const x1 = pt.x * cosY + pt.z * sinY;
       const z1 = -pt.x * sinY + pt.z * cosY;
       const y2 = pt.y * cosX - z1 * sinX;
       const z2 = pt.y * sinX + z1 * cosX;
-      const persp = 2.6 / (2.6 - z2 * 0.65);
+      const persp = 2.8 / (2.8 - z2 * 0.62);
       return {
         sx: cx + x1 * coreR * persp,
         sy: cy + y2 * coreR * persp,
         z: z2,
         persp,
-        hue: pt.hueShift,
+        tier: pt.tier,
       };
     });
 
-    // Draw luminous neural filaments between nearby 3D vertices
-    ctx.lineWidth = 0.8;
+    // Hairline geodesic mesh filaments
+    ctx.lineWidth = 0.62;
+    const maxDist2 = (coreR * 0.34) ** 2;
     for (let i = 0; i < proj.length; i++) {
       const a = proj[i];
-      if (a.z < -0.25) continue;
+      if (a.z < -0.18) continue;
       for (let j = i + 1; j < proj.length; j++) {
         const b = proj[j];
-        if (b.z < -0.25) continue;
+        if (b.z < -0.18) continue;
         const d2 = (a.sx - b.sx) ** 2 + (a.sy - b.sy) ** 2;
-        if (d2 < (coreR * 0.44) ** 2) {
-          const depthAlpha = Math.max(0, (a.z + b.z + 1.2) / 3.2) * (0.28 + this.energy * 0.3);
-          const col = a.hue < 0.35 ? this.col1 : a.hue < 0.7 ? this.col2 : this.col3;
-          ctx.strokeStyle = this.#rgb(col, depthAlpha);
+        if (d2 < maxDist2) {
+          const depthAlpha = Math.max(0, (a.z + b.z + 1.0) / 3.4) * (0.20 + this.energy * 0.22);
+          ctx.strokeStyle = this.#rgb(a.tier ? this.col1 : this.col2, depthAlpha);
           ctx.beginPath();
           ctx.moveTo(a.sx, a.sy);
           ctx.lineTo(b.sx, b.sy);
@@ -309,70 +317,66 @@ export class HolographicArcCore {
       }
     }
 
-    // Draw glowing geodesic nodes
+    // Crisp depth-shaded lattice vertices
     for (const pt of proj) {
       const depth = (pt.z + 1) * 0.5;
-      const col = pt.hue < 0.35 ? this.col1 : pt.hue < 0.7 ? this.col2 : this.col3;
-      ctx.fillStyle = this.#rgb(col, 0.18 + depth * 0.82);
+      const col = pt.tier ? this.col1 : this.col2;
+      ctx.fillStyle = this.#rgb(col, 0.14 + depth * 0.72);
       ctx.beginPath();
-      ctx.arc(pt.sx, pt.sy, (1.1 + depth * 2.1) * pt.persp, 0, TAU);
+      ctx.arc(pt.sx, pt.sy, (0.75 + depth * (pt.tier ? 1.55 : 1.15)) * pt.persp, 0, TAU);
       ctx.fill();
     }
 
-    // Blazing central Arc-Reactor singularity heart
-    const heart = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 0.65);
-    heart.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-    heart.addColorStop(0.22, this.#rgb(this.col1, 0.72));
-    heart.addColorStop(0.55, this.#rgb(this.col3, 0.24));
-    heart.addColorStop(1, 'rgba(0,0,0,0)');
+    // Refined optical volumetric core singularity
+    const heart = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 0.58);
+    heart.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+    heart.addColorStop(0.18, this.#rgb(this.col1, 0.44));
+    heart.addColorStop(0.54, this.#rgb(this.col3, 0.12));
+    heart.addColorStop(1, 'rgba(4, 6, 9, 0)');
     ctx.fillStyle = heart;
     ctx.beginPath();
-    ctx.arc(cx, cy, coreR * 0.65, 0, TAU);
+    ctx.arc(cx, cy, coreR * 0.58, 0, TAU);
     ctx.fill();
 
-    // 8. Magnetic Drop-To-Transpose Target Reticle when dragging a file or media card over Core!
+    // 8. Precision Drag-To-Core Optical Lock Reticle
     if (this.dropHover > 0.02) {
       ctx.save();
-      ctx.strokeStyle = `rgba(255, 184, 0, ${0.85 * this.dropHover})`;
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([12, 8]);
+      ctx.strokeStyle = `rgba(226, 234, 244, ${0.72 * this.dropHover})`;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([10, 8]);
       ctx.beginPath();
-      ctx.arc(cx, cy, R * 1.48, this.time * 2, this.time * 2 + TAU);
+      ctx.arc(cx, cy, R * 1.48, this.time * 1.4, this.time * 1.4 + TAU);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.font = '700 11px "JetBrains Mono", monospace';
+      ctx.font = '500 10.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = `rgba(255, 240, 190, ${this.dropHover})`;
-      ctx.fillText('RELEASE TO TRANSPOSE INTO MAJORIS CORE', cx, cy + R * 1.68);
+      ctx.fillStyle = `rgba(238, 242, 247, ${0.9 * this.dropHover})`;
+      ctx.fillText('RELEASE TO TRANSPOSE INTO MAJORIS CORE', cx, cy + R * 1.66);
       ctx.restore();
     }
   }
 
   #drawTiltedRing(ctx, cx, cy, rg) {
-    const segs = 72;
+    const segs = 80;
     const cosTx = Math.cos(rg.tiltX), sinTx = Math.sin(rg.tiltX);
     const cosTy = Math.cos(rg.tiltY), sinTy = Math.sin(rg.tiltY);
 
     ctx.save();
-    ctx.strokeStyle = this.#rgb(rg.col, 0.55 + this.energy * 0.35);
+    ctx.strokeStyle = this.#rgb(rg.col, rg.alpha + this.energy * 0.22);
     ctx.lineWidth = rg.width;
     ctx.setLineDash(rg.dash);
-    ctx.shadowColor = this.#rgb(rg.col, 0.8);
-    ctx.shadowBlur = 12;
     ctx.beginPath();
 
     for (let i = 0; i <= segs; i++) {
       const a = (i / segs) * TAU + rg.rot;
-      let x = Math.cos(a) * rg.rad;
-      let y = Math.sin(a) * rg.rad;
-      let z = 0;
-      // Tilt X then Y
-      const y1 = y * cosTx - z * sinTx;
-      const z1 = y * sinTx + z * cosTx;
+      const x = Math.cos(a) * rg.rad;
+      const y = Math.sin(a) * rg.rad;
+      const y1 = y * cosTx;
+      const z1 = y * sinTx;
       const x2 = x * cosTy + z1 * sinTy;
       const z2 = -x * sinTy + z1 * cosTy;
-      const persp = 3.4 / (3.4 - z2 / rg.rad);
+      const persp = 3.5 / (3.5 - z2 / rg.rad);
       const sx = cx + x2 * persp;
       const sy = cy + y1 * persp;
       if (i === 0) ctx.moveTo(sx, sy);

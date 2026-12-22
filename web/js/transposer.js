@@ -1,5 +1,5 @@
-// MAJORIS 2.0 — Universal Multimodal Transposer (YouTube, GitHub, Web URLs, Code, CSV, JSON, Images, Docs).
-// Works seamlessly BOTH connected to the Local Daemon AND 100% standalone in any browser / iPhone / Android PWA!
+// MAJORIS 2.0 — Universal Multimodal Transposer (YouTube, GitHub, arXiv, Research, Code, CSV, JSON, Images, Vision, Docs).
+// Works seamlessly connected to the Local Daemon AND standalone in any Desktop, Android, or iPhone PWA.
 
 export function extractYouTubeId(url) {
   const m = String(url || '').match(
@@ -13,8 +13,13 @@ export function extractGitHubRepo(url) {
   return m ? { owner: m[1], repo: m[2].replace(/\.git$/, '') } : null;
 }
 
+export function extractArxivId(url) {
+  const m = String(url || '').match(/arxiv\.org\/(?:abs|pdf)\/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)/i);
+  return m ? m[1] : null;
+}
+
 function topKeywords(text, limit = 8) {
-  const stop = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'have', 'http', 'https', 'les', 'des', 'une', 'dans', 'pour', 'avec']);
+  const stop = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'have', 'http', 'https', 'les', 'des', 'une', 'dans', 'pour', 'avec', 'what', 'when', 'where', 'which', 'their', 'about']);
   const counts = new Map();
   for (const w of String(text || '').toLowerCase().replace(/[^a-z0-9_]+/g, ' ').split(/\s+/)) {
     if (w.length < 3 || stop.has(w)) continue;
@@ -23,24 +28,32 @@ function topKeywords(text, limit = 8) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([word, count]) => ({ word, count }));
 }
 
-export async function transposeUrl(url, { daemonBase = null } = {}) {
-  // 1. If connected to Majoris local daemon, get full server-side extraction (captions, chapters, arbitrary CORS-free web fetch!)
+export async function transposeUrl(url, { daemonBase = null, daemonToken = '' } = {}) {
+  // 1. Local Daemon full CORS-free extraction (YouTube captions/chapters, GitHub, arXiv, arbitrary HTML)
   if (daemonBase) {
     try {
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(daemonToken ? { Authorization: `Bearer ${daemonToken}` } : {}),
+      };
       const res = await fetch(`${daemonBase}/api/transpose`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ url }),
         signal: AbortSignal.timeout(9000),
       });
       if (res.ok) {
         const d = await res.json();
-        return { ...d, source: 'local-daemon', keywords: topKeywords(`${d.title || ''} ${d.description || ''} ${d.transcript || ''} ${d.excerpt || ''}`) };
+        return {
+          ...d,
+          source: 'local-daemon',
+          keywords: d.keywords?.length ? d.keywords : topKeywords(`${d.title || ''} ${d.description || ''} ${d.transcript || ''} ${d.excerpt || ''}`),
+        };
       }
-    } catch { /* gracefully fall back to browser-native transposition */ }
+    } catch { /* fall back gracefully */ }
   }
 
-  // 2. Browser-native YouTube Transposition via official oEmbed + interactive embed + X-Ray metadata
+  // 2. Browser-native YouTube Transposition via official oEmbed
   const ytId = extractYouTubeId(url);
   if (ytId) {
     let title = `YouTube Video (${ytId})`;
@@ -65,34 +78,33 @@ export async function transposeUrl(url, { daemonBase = null } = {}) {
       author,
       thumbnail,
       chapters: [],
-      description: `Live holographic YouTube projection (${ytId}) by ${author}. Connect your local Majoris 2.0 daemon for automatic full caption & chapter extraction, or paste notes/transcript directly onto the X-Ray layer.`,
+      description: `Live spatial YouTube projection (${ytId}) by ${author}. Connect your local Majoris 2.0 daemon for automatic caption and chapter extraction.`,
       transcript: '',
       wordCount: title.split(/\s+/).length,
       keywords: topKeywords(`${title} ${author}`),
     };
   }
 
-  // 3. Browser-native GitHub Repository X-Ray via public REST API!
+  // 3. Browser-native GitHub Repository X-Ray
   const gh = extractGitHubRepo(url);
   if (gh) {
     try {
       const res = await fetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}`);
       if (res.ok) {
         const r = await res.json();
-        const summary = `${r.full_name}: ${r.description || 'No description'}. Language: ${r.language || 'multi'}, Stars: ${r.stargazers_count}, Forks: ${r.forks_count}, Open issues: ${r.open_issues_count}. Topics: ${(r.topics || []).join(', ')}.`;
+        const summary = `${r.full_name}: ${r.description || 'No description'}. Language: ${r.language || 'Multi'}, Stars: ${r.stargazers_count}, Forks: ${r.forks_count}, Issues: ${r.open_issues_count}.`;
         return {
           kind: 'github',
           source: 'github-api',
           url,
           title: r.full_name,
+          author: gh.owner,
           description: r.description || '',
           stats: {
             stars: r.stargazers_count,
             forks: r.forks_count,
             issues: r.open_issues_count,
-            language: r.language || 'Unknown',
-            license: r.license?.spdx_id || 'None',
-            sizeKB: r.size,
+            language: r.language || 'Multi',
           },
           topics: r.topics || [],
           excerpt: summary,
@@ -103,91 +115,145 @@ export async function transposeUrl(url, { daemonBase = null } = {}) {
     } catch { /* fallback below */ }
   }
 
-  // 4. Generic Web / URL fallback
+  // 4. arXiv Paper fallback in browser
+  const arxivId = extractArxivId(url);
+  if (arxivId) {
+    return {
+      kind: 'arxiv',
+      arxivId,
+      url,
+      title: `arXiv:${arxivId}`,
+      author: 'arXiv Preprint',
+      stats: { stars: 'Preprint', forks: '—', language: 'arXiv', issues: arxivId },
+      excerpt: `Indexed scientific paper arXiv:${arxivId}. Link the local Majoris 2.0 daemon for full abstract, author list, and PDF metadata extraction.`,
+      keywords: [{ word: 'arxiv', count: 1 }, { word: arxivId, count: 1 }],
+    };
+  }
+
+  // 5. Generic Web URL fallback
   return {
     kind: 'web',
     source: 'browser',
     url,
     title: url.replace(/^https?:\/\//, '').slice(0, 64),
-    excerpt: `Indexed URL reference: ${url}. Start the local Majoris 2.0 daemon (npx majoris start) for unrestricted full-HTML scraping & live monitoring.`,
+    excerpt: `Indexed URL reference: ${url}. Start the local Majoris 2.0 daemon for full CORS-free extraction and scheduled monitoring.`,
     wordCount: 16,
     keywords: topKeywords(url),
   };
+}
+
+export async function analyzeImageCanvas(dataUrl, { title = 'Visual Frame', kind = 'image', bytes = 0 } = {}) {
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = dataUrl;
+  });
+
+  const c = document.createElement('canvas');
+  c.width = 48; c.height = 48;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, 48, 48);
+  const data = ctx.getImageData(0, 0, 48, 48).data;
+  const buckets = new Map();
+  let lumSum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    lumSum += 0.299 * r + 0.587 * g + 0.114 * b;
+    const key = `${(r >> 5) << 5},${(g >> 5) << 5},${(b >> 5) << 5}`;
+    buckets.set(key, (buckets.get(key) || 0) + 1);
+  }
+  const palette = [...buckets.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([rgb]) => {
+      const [r, g, b] = rgb.split(',').map(Number);
+      return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    });
+  const meanLum = Math.round(lumSum / (48 * 48));
+
+  return {
+    kind,
+    title,
+    bytes,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+    meanLuminance: meanLum,
+    palette,
+    dataUrl,
+    excerpt: `${title} (${img.naturalWidth}×${img.naturalHeight}px, luminance ${meanLum}/255, dominant palette: ${palette.join(', ')}).`,
+    keywords: palette.map((hex) => ({ word: hex, count: 1 })),
+  };
+}
+
+export async function captureVisionFrame(source = 'screen') {
+  const stream = source === 'camera'
+    ? await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false })
+    : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
+
+  try {
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    await video.play();
+    await new Promise((r) => setTimeout(r, 220));
+    const maxW = 960;
+    const scale = Math.min(1, maxW / Math.max(1, video.videoWidth));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    return await analyzeImageCanvas(dataUrl, {
+      title: source === 'camera' ? 'Live Camera Frame' : 'Live Screen Capture',
+      kind: 'vision',
+      bytes: Math.round((dataUrl.length * 3) / 4),
+    });
+  } finally {
+    stream.getTracks().forEach((t) => t.stop());
+  }
 }
 
 export async function transposeFile(file) {
   const name = file.name || 'untitled';
   const ext = name.split('.').pop()?.toLowerCase() || '';
 
-  // Image transposition: live holographic preview + real canvas RGB palette & luminance X-Ray!
   if (file.type.startsWith('image/')) {
     const dataUrl = await new Promise((resolve) => {
       const r = new FileReader();
       r.onload = () => resolve(r.result);
       r.readAsDataURL(file);
     });
-    const img = await new Promise((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
-      el.src = dataUrl;
-    });
-
-    const c = document.createElement('canvas');
-    c.width = 48; c.height = 48;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(img, 0, 0, 48, 48);
-    const data = ctx.getImageData(0, 0, 48, 48).data;
-    const buckets = new Map();
-    let lumSum = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i], g = data[i + 1], b = data[i + 2];
-      lumSum += 0.299 * r + 0.587 * g + 0.114 * b;
-      const qr = (r >> 5) << 5, qg = (g >> 5) << 5, qb = (b >> 5) << 5;
-      const key = `${qr},${qg},${qb}`;
-      buckets.set(key, (buckets.get(key) || 0) + 1);
-    }
-    const palette = [...buckets.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([rgb]) => {
-        const [r, g, b] = rgb.split(',').map(Number);
-        return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-      });
-    const meanLum = Math.round(lumSum / (48 * 48));
-
-    return {
-      kind: 'image',
-      title: name,
-      bytes: file.size,
-      mime: file.type,
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-      meanLuminance: meanLum,
-      palette,
-      dataUrl,
-      excerpt: `Image ${name} (${img.naturalWidth}×${img.naturalHeight}px, ${(file.size / 1024).toFixed(1)} KB, mean luminance ${meanLum}/255, dominant palette: ${palette.join(', ')}).`,
-      keywords: palette.map((hex) => ({ word: hex, count: 1 })),
-    };
+    return analyzeImageCanvas(dataUrl, { title: name, kind: 'image', bytes: file.size });
   }
 
-  // Text / Code / JSON / CSV transposition
   const text = await file.text();
   const lines = text.split('\n');
   const words = text.split(/\s+/).filter(Boolean);
 
   if (ext === 'csv') {
-    const header = lines[0]?.split(',').map((h) => h.trim()) || [];
-    const rowCount = Math.max(0, lines.filter((l) => l.trim()).length - 1);
+    const nonEmpty = lines.filter((l) => l.trim());
+    const header = nonEmpty[0]?.split(',').map((h) => h.trim()) || [];
+    const rows = nonEmpty.slice(1).map((l) => l.split(',').map((v) => v.trim()));
+    // Compute quick numerical column profiling
+    const colStats = [];
+    header.slice(0, 6).forEach((col, ci) => {
+      const nums = rows.map((r) => Number(r[ci])).filter((n) => Number.isFinite(n));
+      if (nums.length >= Math.max(2, rows.length * 0.6)) {
+        const min = Math.min(...nums), max = Math.max(...nums);
+        const avg = (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2);
+        colStats.push(`${col}: min=${min}, max=${max}, avg=${avg}`);
+      }
+    });
     return {
       kind: 'csv',
       title: name,
       bytes: file.size,
-      rows: rowCount,
+      rows: rows.length,
       columns: header,
-      excerpt: text.slice(0, 1800),
+      excerpt: (colStats.length ? `NUMERIC PROFILE:\n${colStats.join('\n')}\n\nSAMPLE:\n` : '') + text.slice(0, 1600),
       wordCount: words.length,
-      keywords: header.slice(0, 8).map((word) => ({ word, count: rowCount })),
+      keywords: header.slice(0, 8).map((word) => ({ word, count: rows.length })),
     };
   }
 
@@ -217,7 +283,6 @@ export async function transposeFile(file) {
     };
   }
 
-  // Code intelligence extraction (JS/TS/Py/Rust/Go/C/HTML/CSS)
   const symbols = [];
   for (const m of text.matchAll(/(?:function|class|def|fn|struct|interface|export\s+const)\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
     if (symbols.length < 18) symbols.push(m[1]);

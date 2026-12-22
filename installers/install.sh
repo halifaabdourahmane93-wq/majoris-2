@@ -6,7 +6,7 @@ REPO_URL="https://github.com/halifaabdourahmane93-wq/majoris-2.git"
 INSTALL_DIR="${MAJORIS_HOME:-$HOME/.majoris-2}"
 PORT="${MAJORIS_PORT:-7777}"
 
-echo "⚡ Installing MAJORIS 2.0 Autonomous J.A.R.V.I.S. Local AI OS..."
+echo "Installing MAJORIS 2.0 Autonomous Local Intelligence OS..."
 
 if ! command -v node >/dev/null 2>&1; then
   echo "Error: Node.js 20+ is required. Install from https://nodejs.org (or 'pkg install nodejs' on Android Termux)." >&2

@@ -1,10 +1,9 @@
-// MAJORIS 2.0 — Offline-First PWA Service Worker (works on Android, iPhone & Desktop).
-const CACHE = 'majoris-2-v1';
+const CACHE = 'majoris-2-v2.1';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './web/css/jarvis.css',
+  './web/css/majoris.css',
   './web/icons/icon.svg',
   './web/js/arcCore.js',
   './web/js/voice.js',
@@ -20,15 +19,24 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  if (e.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
   e.respondWith(
-    caches.match(e.request).then((cached) => cached || fetch(e.request).catch(() => caches.match('./index.html')))
+    fetch(e.request)
+      .then((res) => {
+        if (res.ok && url.origin === self.location.origin) {
+          const clone = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(e.request))
   );
 });

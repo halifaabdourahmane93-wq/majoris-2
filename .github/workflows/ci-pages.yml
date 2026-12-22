@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    name: Daemon, Memory, Scheduler, Transposer & API Tests
+    name: Daemon, Tools, Workflows, MCP, Voice & API Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,7 @@ jobs:
       - run: node cli.mjs doctor
 
   deploy:
-    name: Deploy Holographic J.A.R.V.I.S. PWA to GitHub Pages
+    name: Deploy MAJORIS 2.0 Spatial PWA to GitHub Pages
     needs: test
     runs-on: ubuntu-latest
     environment:

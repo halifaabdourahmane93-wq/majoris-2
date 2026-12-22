@@ -3,177 +3,271 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <title>MAJORIS 2.0 — Autonomous J.A.R.V.I.S. Local AI OS</title>
-  <meta name="description" content="MAJORIS 2.0: Local-first autonomous AI OS in J.A.R.V.I.S. spatial holographic mode. Bilingual EN/FR voice control, gesture-driven YouTube & file X-Ray transposition, total glass-box transparency, 24/7 daemon, and cross-platform installer for macOS, Linux, Windows, Android & iPhone.">
-  <meta name="theme-color" content="#020409">
+  <title>MAJORIS 2.0 — Autonomous Local Intelligence OS</title>
+  <meta name="description" content="MAJORIS 2.0: Local-first autonomous spatial intelligence OS. Natural bilingual EN/FR neural voice, gesture-driven YouTube, arXiv, GitHub & file X-Ray transposition, live screen & camera vision, 18 local OS tools, MCP server, Glass-Box telemetry, and 24/7 daemon across macOS, Linux, Windows, Docker, Android & iPhone.">
+  <meta name="theme-color" content="#040609">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="MAJORIS 2.0">
-  <meta property="og:title" content="MAJORIS 2.0 — Autonomous J.A.R.V.I.S. Local AI OS">
-  <meta property="og:description" content="Holographic 3D multicolor Arc-Core, bilingual EN/FR voice execution, gesture YouTube & file transposition with transparent X-Ray data, and 24/7 local daemon for desktop & mobile.">
+  <meta property="og:title" content="MAJORIS 2.0 — Autonomous Local Intelligence OS">
+  <meta property="og:description" content="Obsidian spatial 3D intelligence OS with natural neural voice (EN/FR), gesture X-Ray transposition, live vision capture, 18 local OS tools, MCP server, and 24/7 autonomous daemon.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="assets/preview-jarvis.png">
+  <meta property="og:image" content="assets/preview-core.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="web/icons/icon.svg">
   <link rel="apple-touch-icon" href="web/icons/icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="web/css/jarvis.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="web/css/majoris.css">
   <script type="module" src="web/js/main.js"></script>
 </head>
 <body data-core-mode="idle">
-  <!-- Full-Viewport 60fps Multicolor 3D Holographic J.A.R.V.I.S. Arc-Core -->
-  <canvas id="arc-canvas" aria-label="MAJORIS 2.0 interactive 3D holographic Arc-Core. Drag files or media projections onto the core to transpose them."></canvas>
+  <!-- Full-Viewport 60fps Obsidian & Platinum 3D Volumetric Neural Core -->
+  <canvas id="arc-canvas" aria-label="MAJORIS 2.0 interactive 3D spatial core. Drag files, YouTube URLs, or artifact windows onto the core to transpose them."></canvas>
 
-  <!-- Spatial Stage for Floating Draggable Holographic Media & File Projections -->
+  <!-- Spatial Stage for Floating Draggable Frosted-Obsidian Artifact Windows -->
   <div id="spatial-stage" class="spatial-stage" aria-live="polite"></div>
 
-  <!-- Top Minimal Floating Holographic HUD Arc -->
+  <!-- Top Minimal Executive Spatial Navigation -->
   <header class="hud-top">
     <div class="hud-brand">
-      <div class="prism-ring" aria-hidden="true"></div>
+      <div class="brand-mark" aria-hidden="true"></div>
       <div>
         <h1 class="hud-logo">MAJORIS <span>2.0</span></h1>
         <div class="hud-sub">
-          <span id="core-status" class="core-status">HOLOGRAPHIC CORE READY</span>
+          <span id="core-status" class="core-status">CORE STANDBY</span>
           <span id="daemon-pill" class="status-pill status-pill--pwa">STANDALONE PWA · OFFLINE-READY</span>
         </div>
       </div>
     </div>
 
-    <nav class="hud-dock" role="toolbar" aria-label="Majoris holographic panels">
+    <nav class="hud-dock" role="toolbar" aria-label="Majoris intelligence panels">
       <button type="button" class="hud-tab" data-open-drawer="glassbox" aria-pressed="false">Glass-Box</button>
-      <button type="button" class="hud-tab" data-open-drawer="missions" aria-pressed="false">24/7 Missions</button>
+      <button type="button" class="hud-tab" data-open-drawer="session" aria-pressed="false">Session</button>
+      <button type="button" class="hud-tab" data-open-drawer="workflows" aria-pressed="false">Workflows</button>
+      <button type="button" class="hud-tab" data-open-drawer="missions" aria-pressed="false">24/7</button>
       <button type="button" class="hud-tab" data-open-drawer="memory" aria-pressed="false">Memory</button>
-      <button type="button" class="hud-tab" data-open-drawer="connect" aria-pressed="false">Install &amp; Link</button>
+      <button type="button" class="hud-tab" data-open-drawer="voice" aria-pressed="false">Voice</button>
+      <button type="button" class="hud-tab" data-open-drawer="connect" aria-pressed="false">Link</button>
     </nav>
 
     <div class="hud-right">
-      <div class="lang-switch" role="group" aria-label="Voice & reasoning language">
+      <label for="sel-persona" class="sr-only">Active cognitive persona</label>
+      <select id="sel-persona" class="persona-select" title="Switch specialist autonomous persona">
+        <option value="core">Core</option>
+        <option value="architect">Architect</option>
+        <option value="researcher">Researcher</option>
+        <option value="sentinel">Sentinel</option>
+      </select>
+      <div class="lang-switch" role="group" aria-label="Voice and reasoning language">
         <button type="button" class="lang-btn" data-lang="auto" aria-pressed="true">AUTO</button>
         <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
         <button type="button" class="lang-btn" data-lang="fr" aria-pressed="false">FR</button>
       </div>
-      <button type="button" id="btn-mute" class="orb-mini" aria-label="Toggle voice output" aria-pressed="true" title="Voice &amp; Holographic SFX">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none"/></svg>
+      <button type="button" id="btn-mute" class="icon-btn" aria-label="Toggle natural voice output" aria-pressed="true" title="Natural Voice Output">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.8a9 9 0 0 1 0 12.4"/></svg>
       </button>
-      <button type="button" id="btn-install-pwa" class="hud-tab hud-tab--prism" title="Install Majoris 2.0 on Desktop, Android, or iPhone">Install App</button>
+      <button type="button" id="btn-install-pwa" class="icon-btn icon-btn--primary" title="Install Majoris 2.0 on Desktop, Android, or iPhone">Install</button>
     </div>
   </header>
 
-  <!-- Floating Translucent Voice Subtitle Readout (beneath Arc-Core) -->
+  <!-- Discreet Aerospace Corner Micro-Telemetry -->
+  <div class="telemetry-rail" aria-hidden="true">
+    <div>HOST <strong id="tel-host">LOCAL PWA</strong></div>
+    <div>TOOLS <strong id="tel-tools">18 READY</strong> · MCP <strong>/api/mcp</strong></div>
+  </div>
+  <div class="telemetry-rail telemetry-rail--right" aria-hidden="true">
+    <div>VOICE <strong id="tel-voice">NEURAL AUTO</strong></div>
+    <div>MEMORY <strong id="tel-mem">1 NODE</strong> · MODE <strong id="tel-persona">CORE</strong></div>
+  </div>
+
+  <!-- Floating Translucent Executive Readout (Beneath 3D Core) -->
   <aside id="subtitle-dock" class="subtitle-dock" aria-live="polite">
-    <span id="majoris-speech-meta" class="speech-meta">MAJORIS 2.0 · J.A.R.V.I.S. MODE</span>
-    <p id="majoris-speech" class="speech-text">Systems online. Speak in English or French, drag any YouTube link or local file onto my core, or deploy a 24/7 autonomous mission.</p>
+    <span id="majoris-speech-meta" class="speech-meta">MAJORIS 2.0 · AUTONOMOUS OS</span>
+    <p id="majoris-speech" class="speech-text">Systems nominal. Speak naturally in English or French, drag any YouTube video, arXiv paper, or local file onto the core, capture live vision, or press ⌘K.</p>
   </aside>
 
-  <!-- Bottom Floating Curved Voice & Command Console -->
+  <!-- Bottom Floating Executive Command Console -->
   <footer class="hud-bottom">
     <div class="quick-chips">
-      <button type="button" id="chip-yt" class="holo-chip holo-chip--magenta">▶ Transpose YouTube</button>
-      <button type="button" id="chip-gh" class="holo-chip holo-chip--cyan">◈ X-Ray GitHub Repo</button>
-      <label class="holo-chip holo-chip--gold">
-        ⊕ Drop / Open File
+      <button type="button" id="chip-yt" class="holo-chip holo-chip--optic"><span class="chip-dot"></span>Transpose YouTube</button>
+      <button type="button" id="chip-arxiv" class="holo-chip"><span class="chip-dot"></span>X-Ray arXiv Paper</button>
+      <button type="button" id="chip-gh" class="holo-chip"><span class="chip-dot"></span>Inspect GitHub</button>
+      <button type="button" id="chip-vision" class="holo-chip holo-chip--optic"><span class="chip-dot"></span>Live Vision</button>
+      <label class="holo-chip">
+        <span class="chip-dot"></span>Drop / Open File
         <input id="file-input" type="file" multiple class="sr-only">
       </label>
-      <button type="button" id="chip-sys" class="holo-chip holo-chip--emerald">⚡ System Telemetry</button>
-      <button type="button" id="chip-mission" class="holo-chip holo-chip--blue">∞ Arm 24/7 Mission</button>
+      <button type="button" id="chip-audit" class="holo-chip holo-chip--jade"><span class="chip-dot"></span>System Audit</button>
+      <button type="button" id="chip-code" class="holo-chip holo-chip--amber"><span class="chip-dot"></span>Run Python</button>
     </div>
 
     <form id="cmd-form" class="omnibar" autocomplete="off">
-      <button type="button" id="btn-mic" class="mic-orb" aria-label="Activate voice command" aria-pressed="false" title="Speak command in English or French">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7" fill="none"/></svg>
+      <button type="button" id="btn-mic" class="mic-orb" aria-label="Activate natural voice command" aria-pressed="false" title="Speak in English or French">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
       </button>
-      <label for="cmd-input" class="sr-only">Speak or type a command, YouTube URL, or question for Majoris 2.0</label>
-      <input id="cmd-input" type="text" placeholder="Ask Majoris anything (EN/FR), paste a YouTube/GitHub URL, or say 'Majoris…'" enterkeyhint="send">
-      <label class="wake-toggle" title="Continuous hands-free wake-word listening ('Hey Majoris ...')">
+      <label for="cmd-input" class="sr-only">Speak or type a command, URL, research topic, or Python/JS snippet for Majoris 2.0</label>
+      <input id="cmd-input" type="text" placeholder="Ask Majoris (EN/FR), drop any URL or file, run 'py: ...', or press ⌘K" enterkeyhint="send">
+      <label class="wake-toggle" title="Continuous hands-free wake-word ('Hey Majoris ...')">
         <input id="chk-wake" type="checkbox">
         <span>Wake</span>
       </label>
+      <button type="button" id="btn-cmdk" class="kbd-hint" title="Open Command Palette (Cmd+K / Ctrl+K)">⌘K</button>
       <button type="submit" class="send-orb" aria-label="Execute">→</button>
     </form>
   </footer>
 
-  <!-- FLOATING TRANSPARENT DRAWER 1: Total Glass-Box Live Trace -->
+  <!-- DRAWER 1: Total Glass-Box Live Trace -->
   <aside class="drawer" data-drawer="glassbox" hidden aria-label="Glass-Box transparency stream">
     <div class="drawer__head">
-      <h2>Glass-Box Neural Trace</h2>
-      <button type="button" class="drawer-close" aria-label="Close">✕</button>
+      <h2>Glass-Box Trace</h2>
+      <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">100% live visibility into intent parsing, TF-IDF memory retrieval, tool calls, execution latency, and background 24/7 daemon cycles.</p>
+    <p class="drawer__sub">Real-time visibility into intent parsing, TF-IDF memory recall, tool chaining, execution timings, MCP invocations, and 24/7 daemon cycles.</p>
     <div id="glassbox-stream" class="gb-stream"></div>
   </aside>
 
-  <!-- FLOATING TRANSPARENT DRAWER 2: 24/7 Autonomous Missions -->
+  <!-- DRAWER 2: Full Session Transcript & Markdown/JSON Export -->
+  <aside class="drawer" data-drawer="session" hidden aria-label="Session transcript and export">
+    <div class="drawer__head">
+      <h2>Session Log</h2>
+      <div class="msn-actions">
+        <button type="button" id="btn-export-md" class="mini-btn">Export .md</button>
+        <button type="button" id="btn-export-json" class="mini-btn">JSON</button>
+        <button type="button" class="drawer-close" aria-label="Close">×</button>
+      </div>
+    </div>
+    <p class="drawer__sub">Complete chronological conversation and tool output history for the active session.</p>
+    <div id="transcript-list" class="transcript-list"></div>
+  </aside>
+
+  <!-- DRAWER 3: Multi-Step Autonomous Playbooks / Workflows -->
+  <aside class="drawer" data-drawer="workflows" hidden aria-label="Multi-step autonomous workflows">
+    <div class="drawer__head">
+      <h2>Autonomous Playbooks</h2>
+      <button type="button" class="drawer-close" aria-label="Close">×</button>
+    </div>
+    <p class="drawer__sub">One-click multi-step tool pipelines for system audits, workspace code review, multi-source research briefs, and executive summaries.</p>
+    <form id="wf-topic-form" class="drawer-form">
+      <input id="wf-topic" type="text" placeholder="Optional research topic (e.g. Sparse Autoencoders)">
+    </form>
+    <div id="workflows-list" class="drawer-list"></div>
+  </aside>
+
+  <!-- DRAWER 4: 24/7 Autonomous Missions & Webhooks -->
   <aside class="drawer" data-drawer="missions" hidden aria-label="24/7 Autonomous Missions">
     <div class="drawer__head">
       <h2>24/7 Autonomous Missions</h2>
-      <button type="button" class="drawer-close" aria-label="Close">✕</button>
+      <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
     <form id="mission-form" class="drawer-form">
-      <input id="msn-name" type="text" placeholder="Mission title (e.g. Watch API / Folder / Price)" required>
-      <input id="msn-prompt" type="text" placeholder="Autonomous command or URL to execute each cycle" required>
+      <input id="msn-name" type="text" placeholder="Mission title (e.g. Host Health & Git Watch)" required>
+      <input id="msn-prompt" type="text" placeholder="Command, workflow, or URL to run every cycle" required>
+      <input id="msn-webhook" type="url" placeholder="Optional outbound webhook URL (Slack / Discord / n8n)">
       <div class="drawer-form__row">
         <label>Interval (sec) <input id="msn-sec" type="number" min="15" value="120"></label>
-        <button type="submit" class="mini-btn mini-btn--prism">Arm 24/7</button>
+        <button type="submit" class="mini-btn mini-btn--primary">Arm 24/7</button>
       </div>
     </form>
     <div id="missions-list" class="drawer-list"></div>
   </aside>
 
-  <!-- FLOATING TRANSPARENT DRAWER 3: Persistent Local Memory Graph -->
-  <aside class="drawer" data-drawer="memory" hidden aria-label="Local Semantic Memory Graph">
+  <!-- DRAWER 5: Persistent Semantic Memory & Interactive Knowledge Graph -->
+  <aside class="drawer" data-drawer="memory" hidden aria-label="Semantic Memory and Knowledge Graph">
     <div class="drawer__head">
-      <h2>Local Semantic Memory</h2>
-      <button type="button" class="drawer-close" aria-label="Close">✕</button>
+      <h2>Semantic Memory Graph</h2>
+      <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">All transposed YouTube videos, dropped files, GitHub repos, and remembered facts stored locally for instant EN/FR recall.</p>
+    <canvas id="memory-graph-canvas" class="mem-graph" width="390" height="156" aria-label="Interactive semantic memory knowledge graph"></canvas>
     <div id="memory-list" class="drawer-list"></div>
   </aside>
 
-  <!-- FLOATING TRANSPARENT DRAWER 4: Install Everywhere & Local OS / Ollama Bridge -->
+  <!-- DRAWER 6: Studio Natural Neural Voice Engine -->
+  <aside class="drawer" data-drawer="voice" hidden aria-label="Natural Neural Voice Studio">
+    <div class="drawer__head">
+      <h2>Natural Voice Studio</h2>
+      <button type="button" class="drawer-close" aria-label="Close">×</button>
+    </div>
+    <p class="drawer__sub">Non-synthetic voice synthesis. Automatically prioritizes local Kokoro-82M / Piper neural servers, OpenAI HD, ElevenLabs Multilingual v2, or high-definition OS neural voices.</p>
+    <form id="voice-form" class="drawer-form">
+      <label>Voice Engine
+        <select id="cfg-voice-provider">
+          <option value="auto">Auto (Local Neural → Studio → Best OS Natural)</option>
+          <option value="local-neural">Local Neural Server (Kokoro-82M / Piper :8880)</option>
+          <option value="openai">OpenAI HD Neural (tts-1-hd: onyx / nova / sage)</option>
+          <option value="elevenlabs">ElevenLabs Multilingual v2 (EN/FR Studio)</option>
+          <option value="browser-neural">Best OS Natural Voice (Edge Natural / Apple Enhanced)</option>
+        </select>
+      </label>
+      <label>OS / Neural Voice Profile
+        <select id="cfg-voice-select"><option value="">Auto-Select Highest Naturalness</option></select>
+      </label>
+      <input id="cfg-voice-custom" type="text" placeholder="Optional Neural Voice ID (e.g. onyx, nova, af_heart, ff_siwis)">
+      <input id="cfg-tts-url" type="url" placeholder="Optional Local TTS Endpoint (e.g. http://127.0.0.1:8880)">
+      <input id="cfg-tts-key" type="password" placeholder="Optional OpenAI or ElevenLabs Key (stored strictly locally)">
+      <div class="drawer-form__row">
+        <label>Cadence <input id="cfg-voice-speed" type="range" min="0.82" max="1.2" step="0.02" value="0.98"></label>
+        <span id="voice-speed-val" class="core-status">0.98×</span>
+      </div>
+      <div class="msn-actions">
+        <button type="submit" class="mini-btn mini-btn--primary">Save Voice</button>
+        <button type="button" id="btn-test-en" class="mini-btn">Test EN</button>
+        <button type="button" id="btn-test-fr" class="mini-btn">Test FR</button>
+      </div>
+    </form>
+  </aside>
+
+  <!-- DRAWER 7: Install Everywhere, Local Daemon, Ollama, Vision & MCP Bridge -->
   <aside class="drawer drawer--wide" data-drawer="connect" hidden aria-label="Install Everywhere and Connect Local Daemon">
     <div class="drawer__head">
-      <h2>Install Everywhere &amp; Local Bridge</h2>
-      <button type="button" class="drawer-close" aria-label="Close">✕</button>
+      <h2>Install, Local Bridge &amp; MCP</h2>
+      <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
 
     <div class="install-grid">
       <div class="install-card">
-        <h3>macOS / Linux / Android Termux (24/7 Daemon)</h3>
+        <h3>macOS / Linux / Android Termux (24/7)</h3>
         <code>curl -fsSL https://raw.githubusercontent.com/halifaabdourahmane93-wq/majoris-2/main/installers/install.sh | bash</code>
         <button type="button" class="mini-btn" data-copy-cmd="curl -fsSL https://raw.githubusercontent.com/halifaabdourahmane93-wq/majoris-2/main/installers/install.sh | bash">Copy</button>
       </div>
       <div class="install-card">
-        <h3>Windows 10/11 (PowerShell + 24/7 Service)</h3>
+        <h3>Windows 10 / 11 (PowerShell 24/7 Service)</h3>
         <code>irm https://raw.githubusercontent.com/halifaabdourahmane93-wq/majoris-2/main/installers/install.ps1 | iex</code>
         <button type="button" class="mini-btn" data-copy-cmd="irm https://raw.githubusercontent.com/halifaabdourahmane93-wq/majoris-2/main/installers/install.ps1 | iex">Copy</button>
       </div>
       <div class="install-card">
-        <h3>iPhone (iOS) &amp; Android Smartphone App</h3>
-        <p>Open this live URL in Safari (iOS: <strong>Share → Add to Home Screen</strong>) or Chrome (Android: <strong>Install App</strong>). Point the Daemon URL below to your computer’s LAN IP (<code>http://192.168.x.x:7777</code>) to control your desktop 24/7 by voice from your phone.</p>
+        <h3>iPhone (iOS) &amp; Android App + LAN Control</h3>
+        <p>Safari (iOS): <strong>Share → Add to Home Screen</strong>. Chrome (Android): tap <strong>Install</strong>. Enter your computer's LAN address below (<code>http://192.168.x.x:7777</code>) to control your desktop 24/7 by voice.</p>
       </div>
       <div class="install-card">
-        <h3>Zero-Install Quick Run (Node 22+)</h3>
-        <code>git clone https://github.com/halifaabdourahmane93-wq/majoris-2.git &amp;&amp; cd majoris-2 &amp;&amp; node cli.mjs start</code>
-        <button type="button" class="mini-btn" data-copy-cmd="git clone https://github.com/halifaabdourahmane93-wq/majoris-2.git && cd majoris-2 && node cli.mjs start">Copy</button>
+        <h3>MCP JSON-RPC 2.0 Server (Claude / Cursor / IDE)</h3>
+        <code>POST http://127.0.0.1:7777/api/mcp</code>
+        <button type="button" class="mini-btn" data-copy-cmd="http://127.0.0.1:7777/api/mcp">Copy Endpoint</button>
       </div>
     </div>
 
     <form id="connect-form" class="drawer-form">
-      <h3>Link Local Daemon / Ollama / Any OpenAI-Compatible Endpoint</h3>
+      <h3>Link Local Daemon / Ollama (Text &amp; Vision) / OpenAI-Compatible Endpoint</h3>
       <input id="cfg-daemon" type="url" placeholder="Local Daemon URL (e.g. http://127.0.0.1:7777 or http://192.168.1.25:7777)">
       <input id="cfg-token" type="password" placeholder="Optional LAN Auth Token (MAJORIS_TOKEN)">
       <div class="drawer-form__row">
         <input id="cfg-llm-base" type="url" placeholder="Local LLM API (e.g. http://127.0.0.1:11434/v1)">
-        <input id="cfg-llm-model" type="text" placeholder="Model (e.g. llama3.2, qwen2.5, deepseek-r1)">
+        <input id="cfg-llm-model" type="text" placeholder="Model (e.g. llama3.2, qwen2.5, llama3.2-vision)">
       </div>
       <input id="cfg-llm-key" type="password" placeholder="Optional API Key (stored strictly in local browser storage)">
-      <button type="submit" class="mini-btn mini-btn--prism">Save &amp; Connect</button>
+      <button type="submit" class="mini-btn mini-btn--primary">Save &amp; Connect</button>
     </form>
   </aside>
+
+  <!-- COMMAND PALETTE MODAL (Cmd+K / Ctrl+K) -->
+  <div id="cmdk-backdrop" class="cmdk-backdrop" hidden role="dialog" aria-modal="true" aria-label="Majoris Command Palette">
+    <div class="cmdk-panel">
+      <input id="cmdk-input" class="cmdk-input" type="text" placeholder="Type a command, playbook, tool, or action…" autocomplete="off">
+      <div id="cmdk-list" class="cmdk-list"></div>
+    </div>
+  </div>
 </body>
 </html>

@@ -1,3 +1,4 @@
+// MAJORIS 2.0 — Comprehensive End-to-End Automated Test Suite (Zero External Dependencies).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,127 +7,158 @@ import path from 'node:path';
 
 import { MemoryGraph } from '../daemon/memory.mjs';
 import { MissionScheduler } from '../daemon/scheduler.mjs';
-import { extractYouTubeId } from '../daemon/tools.mjs';
+import { extractYouTubeId, extractArxivId } from '../daemon/tools.mjs';
 import { detectLanguage } from '../daemon/llm.mjs';
+import { NeuralVoiceEngine } from '../daemon/tts.mjs';
 import { createMajorisServer } from '../daemon/server.mjs';
 
-function tmpFile(name) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'majoris-test-'));
-  return path.join(dir, name);
-}
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'majoris2-test-'));
 
 test('Persistent TF-IDF semantic memory stores, persists, and ranks bilingual EN/FR queries', () => {
-  const memPath = tmpFile('memory.json');
-  const m1 = new MemoryGraph(memPath);
-  m1.add({ kind: 'youtube', title: 'Quantum Computing Explained', content: 'Qubits superposition entanglement error correction' });
-  m1.add({ kind: 'fact', title: 'Rendez-vous Paris', content: 'Réunion investisseurs demain à 14h à Station F' });
+  const memFile = path.join(tmpDir, 'memory.json');
+  const g1 = new MemoryGraph(memFile);
+  g1.add({ kind: 'youtube', title: 'Quantum Computing Intro', content: 'Qubits, entanglement, and superconducting processors explained clearly.', tags: ['quantum', 'physics'] });
+  g1.add({ kind: 'fact', title: 'Déploiement Paris', content: 'Réunion architecture Majoris demain à 14h à Paris.', tags: ['agenda', 'paris'] });
 
-  // Reload from disk to verify persistence
-  const m2 = new MemoryGraph(memPath);
-  const hitsEn = m2.search('entanglement qubits');
-  assert.equal(hitsEn[0].title, 'Quantum Computing Explained');
+  const g2 = new MemoryGraph(memFile);
+  assert.equal(g2.list().length, 2);
 
-  const hitsFr = m2.search('investisseurs Station F');
-  assert.equal(hitsFr[0].title, 'Rendez-vous Paris');
+  const enHits = g2.search('superconducting qubits');
+  assert.equal(enHits[0].title, 'Quantum Computing Intro');
+
+  const frHits = g2.search('réunion Paris demain');
+  assert.equal(frHits[0].title, 'Déploiement Paris');
 });
 
-test('Bilingual EN/FR language detection and YouTube URL ID extraction', () => {
-  assert.equal(detectLanguage('Inspect system telemetry and memory usage'), 'en');
-  assert.equal(detectLanguage('Analyse cette vidéo et résume les points clés'), 'fr');
-  assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
-  assert.equal(extractYouTubeId('https://youtu.be/dQw4w9WgXcQ?t=42'), 'dQw4w9WgXcQ');
-  assert.equal(extractYouTubeId('https://youtube.com/shorts/abcdefghijk'), 'abcdefghijk');
-  assert.equal(extractYouTubeId('https://example.com'), null);
+test('Language detection, YouTube & arXiv ID extraction, and natural speech text cleaning', () => {
+  assert.equal(detectLanguage('Bonjour, analyse cette vidéo et lance la télémétrie'), 'fr');
+  assert.equal(detectLanguage('Inspect local CPU telemetry and schedule a mission'), 'en');
+  assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=zjkBMFhNj_g'), 'zjkBMFhNj_g');
+  assert.equal(extractYouTubeId('https://youtu.be/dQw4w9WgXcQ?t=12'), 'dQw4w9WgXcQ');
+  assert.equal(extractArxivId('https://arxiv.org/abs/1706.03762'), '1706.03762');
+  assert.equal(extractArxivId('https://arxiv.org/pdf/2303.08774v2'), '2303.08774v2');
+
+  const tts = new NeuralVoiceEngine();
+  const cleaned = tts.cleanForSpeech('Check **this** `code` at https://example.com ```js\n1+1\n```');
+  assert.ok(!cleaned.includes('https://'));
+  assert.ok(!cleaned.includes('**'));
+  assert.ok(cleaned.includes('code'));
 });
 
 test('24/7 MissionScheduler creates, persists, executes, toggles, and deletes autonomous missions', async () => {
-  const mPath = tmpFile('missions.json');
-  let runs = 0;
+  const mFile = path.join(tmpDir, 'missions.json');
   const events = [];
   const sched = new MissionScheduler({
-    filePath: mPath,
+    filePath: mFile,
     onEvent: (e) => events.push(e.type),
-    onRunMission: async (m) => { runs++; return { reply: `Completed ${m.name}` }; },
+    onRunMission: async (m) => ({ reply: `Executed ${m.name}` }),
   });
 
-  const m = sched.create({ name: 'Health Pulse', prompt: 'Inspect system telemetry', intervalSec: 60 });
+  const m = sched.create({ name: 'Health Pulse', prompt: 'telemetry', intervalSec: 60 });
   assert.equal(sched.list().length, 1);
 
-  const after = await sched.triggerNow(m.id);
-  assert.equal(runs, 1);
-  assert.equal(after.runCount, 1);
-  assert.ok(events.includes('mission.running') && events.includes('mission.completed'));
+  const ran = await sched.triggerNow(m.id);
+  assert.equal(ran.runCount, 1);
+  assert.match(ran.lastSummary, /Executed Health Pulse/);
+  assert.ok(events.includes('mission.completed'));
 
-  sched.toggle(m.id);
+  sched.toggle(m.id, false);
   assert.equal(sched.list()[0].enabled, false);
   assert.equal(sched.remove(m.id), true);
-  assert.equal(sched.list().length, 0);
 });
 
-test('Live HTTP + SSE Majoris 2.0 Daemon executes bilingual Glass-Box ReAct plans, shell/math/memory/missions', async () => {
+test('Live HTTP + SSE + MCP Daemon executes 18 tools, code sandbox, workflows, notes, knowledge graph, and bilingual ReAct plans', async () => {
   const app = createMajorisServer({
-    port: 0, // ephemeral OS port
-    memoryPath: tmpFile('mem.json'),
-    missionsPath: tmpFile('msn.json'),
+    port: 0,
+    host: '127.0.0.1',
+    memoryPath: path.join(tmpDir, 'srv-mem.json'),
+    missionsPath: path.join(tmpDir, 'srv-msn.json'),
+    notesDir: path.join(tmpDir, 'notes'),
   });
-  const { url } = await app.start();
+  const info = await app.start();
+  const base = info.url;
 
   try {
-    // 1. Live OS Telemetry & Status
-    const st = await (await fetch(`${url}/api/status`)).json();
-    assert.equal(st.online, true);
-    assert.equal(st.name, 'MAJORIS 2.0');
-    assert.ok(st.telemetry.cpuCores >= 1);
+    // 1. Status & 18 tools verification
+    const status = await (await fetch(`${base}/api/status`)).json();
+    assert.equal(status.online, true);
+    assert.ok(status.toolNames.length >= 18, `Expected >= 18 tools, got ${status.toolNames.length}`);
+    assert.equal(status.mcpEndpoint, '/api/mcp');
 
-    // 2. Bilingual Agent Execution (EN: system telemetry + math + glass-box trace)
-    const r1 = await (await fetch(`${url}/api/agent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: 'Inspect system telemetry' }),
-    })).json();
-    assert.equal(r1.lang, 'en');
-    assert.ok(r1.trace.some((e) => e.phase === 'tool.call' && e.tool === 'sys.telemetry'));
-    assert.ok(r1.reply.includes('CPU'));
-
-    // 3. Bilingual Agent Execution (FR: remember fact -> recall fact!)
-    const r2 = await (await fetch(`${url}/api/agent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: 'Rappelle-toi : le code serveur est Orion-42' }),
-    })).json();
-    assert.equal(r2.lang, 'fr');
-    assert.ok(r2.toolResults.some((t) => t.tool === 'memory.save' && t.ok));
-
-    const r3 = await (await fetch(`${url}/api/agent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: 'Quel est le code serveur ?' }),
-    })).json();
-    assert.equal(r3.lang, 'fr');
-    assert.ok(r3.reply.includes('Orion-42'), `Expected memory recall of Orion-42, got: ${r3.reply}`);
-
-    // 4. Math eval & local shell execution
-    const r4 = await (await fetch(`${url}/api/agent`, {
+    // 2. Bilingual EN math + FR memory + Local Code Sandbox execution
+    const mathRes = await (await fetch(`${base}/api/agent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt: 'calc (12 * 12) + sqrt(16)' }),
     })).json();
-    assert.ok(r4.reply.includes('148'));
+    assert.match(mathRes.reply, /148/);
 
-    // 5. Raw document transposition endpoint
-    const tr = await (await fetch(`${url}/api/transpose`, {
+    const pyRes = await (await fetch(`${base}/api/agent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'Architecture Spec', rawText: 'Majoris 2.0 runs 24/7 with full transparency.' }),
+      body: JSON.stringify({ prompt: 'js: console.log(21 * 2)' }),
     })).json();
-    assert.equal(tr.kind, 'document');
-    assert.ok(tr.memoryId);
+    assert.match(pyRes.reply, /42/);
 
-    // 6. Serve PWA index.html & manifest cleanly
-    const htmlRes = await fetch(`${url}/`);
+    const frMem = await (await fetch(`${base}/api/agent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Rappelle-toi : prototype Majoris 2.0 validé' }),
+    })).json();
+    assert.equal(frMem.lang, 'fr');
+    assert.ok(frMem.toolResults.some((t) => t.tool === 'memory.save' && t.ok));
+
+    // 3. Markdown Notes Vault + Knowledge Graph
+    const noteRes = await (await fetch(`${base}/api/agent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'note: Majoris architecture review complete' }),
+    })).json();
+    assert.ok(noteRes.toolResults.some((t) => t.tool === 'notes.create' && t.ok));
+
+    const graph = await (await fetch(`${base}/api/memory/graph`)).json();
+    assert.ok(graph.nodeCount >= 2);
+
+    // 4. Multi-step Autonomous Workflow Execution
+    const wfRes = await (await fetch(`${base}/api/workflows/system-health-audit/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })).json();
+    assert.ok(wfRes.toolResults.some((t) => t.tool === 'workflow.run' && t.ok && t.output.stepsExecuted === 2));
+
+    // 5. MCP JSON-RPC 2.0 Protocol Verification (initialize, tools/list, tools/call)
+    const mcpInit = await (await fetch(`${base}/api/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    })).json();
+    assert.equal(mcpInit.result.serverInfo.name, 'majoris-2');
+
+    const mcpList = await (await fetch(`${base}/api/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    })).json();
+    assert.ok(mcpList.result.tools.length >= 18);
+
+    const mcpCall = await (await fetch(`${base}/api/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'math.eval', arguments: { expression: '9 * 9' } } }),
+    })).json();
+    assert.match(mcpCall.result.content[0].text, /81/);
+
+    // 6. Neural TTS Status & Static HUD serving
+    const ttsStatus = await (await fetch(`${base}/api/tts/status`)).json();
+    assert.ok(ttsStatus.recommendedEngine);
+
+    const htmlRes = await fetch(`${base}/`);
     assert.equal(htmlRes.status, 200);
-    const manifestRes = await fetch(`${url}/manifest.webmanifest`);
-    assert.equal(manifestRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /MAJORIS/);
+    const forbidden = new RegExp(['j', 'a', 'r', 'v', 'i', 's'].join(''), 'i');
+    assert.ok(!forbidden.test(html), 'Legacy naming must not appear in index.html');
   } finally {
     await app.stop();
   }

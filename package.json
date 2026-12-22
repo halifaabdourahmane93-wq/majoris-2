@@ -1,28 +1,31 @@
 {
   "name": "majoris-2",
-  "version": "2.0.0",
+  "version": "2.1.0",
+  "description": "MAJORIS 2.0 — Autonomous Local-First Spatial Intelligence OS with natural neural voice (EN/FR), gesture-driven multimodal X-Ray transposition, Glass-Box observability, 18+ local OS tools, Vision capture, MCP JSON-RPC bridge, and 24/7 daemon across macOS, Linux, Windows, Docker, Android, and iOS.",
   "type": "module",
-  "description": "MAJORIS 2.0 — Local-first autonomous J.A.R.V.I.S. AI OS with multicolor 3D holographic Arc-Core, bilingual EN/FR voice, gesture YouTube & file transposition, total Glass-Box transparency, and 24/7 daemon for Desktop, Android & iOS.",
   "bin": {
     "majoris": "./cli.mjs"
   },
   "scripts": {
     "start": "node cli.mjs start",
-    "start:lan": "node cli.mjs start --lan",
-    "test": "node --test tests/majoris.test.mjs",
-    "doctor": "node cli.mjs doctor"
+    "lan": "node cli.mjs start --lan",
+    "doctor": "node cli.mjs doctor",
+    "test": "node --test tests/majoris.test.mjs"
   },
   "keywords": [
     "autonomous-agent",
-    "jarvis",
     "local-ai",
+    "spatial-os",
+    "neural-voice",
     "ollama",
-    "voice-assistant",
-    "pwa",
+    "mcp",
     "glass-box",
     "multimodal",
-    "24-7-daemon",
+    "pwa",
     "zero-dependency"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  }
 }

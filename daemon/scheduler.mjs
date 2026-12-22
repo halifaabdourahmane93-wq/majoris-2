@@ -36,7 +36,7 @@ export class MissionScheduler {
     } catch { /* ignore */ }
   }
 
-  create({ name, prompt, intervalSec = 300, enabled = true }) {
+  create({ name, prompt, intervalSec = 300, enabled = true, webhookUrl = '' }) {
     const sec = Math.max(10, Number(intervalSec) || 300);
     const now = Date.now();
     const m = {
@@ -44,6 +44,7 @@ export class MissionScheduler {
       name: name || prompt.slice(0, 42),
       prompt,
       intervalSec: sec,
+      webhookUrl: String(webhookUrl || '').trim(),
       enabled: Boolean(enabled),
       runCount: 0,
       lastRunAt: null,
@@ -97,6 +98,14 @@ export class MissionScheduler {
       if (m.history.length > 12) m.history.length = 12;
       this.save();
       this.onEvent?.({ type: 'mission.completed', mission: m });
+      if (m.webhookUrl && /^https?:\/\//i.test(m.webhookUrl)) {
+        fetch(m.webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: 'majoris-2', missionId: m.id, name: m.name, runCount: m.runCount, summary: m.lastSummary, at: m.lastRunAt }),
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => {});
+      }
       return m;
     } catch (err) {
       m.lastRunAt = new Date().toISOString();

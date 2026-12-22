@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $InstallDir = "$env:USERPROFILE\.majoris-2"
 $Port = if ($env:MAJORIS_PORT) { $env:MAJORIS_PORT } else { "7777" }
 
-Write-Host "Installing MAJORIS 2.0 Autonomous J.A.R.V.I.S. Local AI OS..." -ForegroundColor Cyan
+Write-Host "Installing MAJORIS 2.0 Autonomous Local Intelligence OS..." -ForegroundColor White
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   throw "Node.js 20+ is required. Install via: winget install OpenJS.NodeJS.LTS"

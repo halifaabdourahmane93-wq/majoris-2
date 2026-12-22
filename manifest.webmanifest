@@ -1,12 +1,13 @@
 {
-  "name": "MAJORIS 2.0 — Autonomous J.A.R.V.I.S. Local AI OS",
+  "name": "MAJORIS 2.0 — Autonomous Local Intelligence OS",
   "short_name": "MAJORIS 2.0",
-  "description": "Local-first autonomous AI OS in J.A.R.V.I.S. spatial holographic mode with bilingual EN/FR voice control, YouTube & file transposition, total glass-box transparency, and 24/7 daemon.",
+  "description": "Local-first autonomous spatial AI OS with natural neural voice (EN/FR), gesture-driven multimodal X-Ray transposition, live screen/camera vision, Glass-Box execution telemetry, MCP server, and 24/7 daemon.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#020409",
-  "theme_color": "#020409",
+  "background_color": "#040609",
+  "theme_color": "#040609",
   "categories": ["productivity", "utilities", "developer"],
   "icons": [
     {
