@@ -2,22 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MAJORIS 2.0 — Autonomous Cyan Holographic AI OS</title>
-  <meta name="description" content="MAJORIS 2.0: Ultra-performant electric-cyan holographic Arc-Reactor AI OS. Live 3-zone telemetry & Glass-Box transparency, streaming Qwen 2.5 WebGPU/WASM LLM, automatic OPFS-cached Piper human neural voice (EN/FR), user-driven X-Ray transposition, Live Vision, 23 local OS tools, MCP server, and 24/7 daemon.">
+  <meta name="description" content="MAJORIS 2.0: Ultra-performant electric-cyan holographic Arc-Reactor AI OS. Live telemetry & Glass-Box transparency, streaming WebGPU/WASM LLM, OPFS-cached Piper human neural voice (EN/FR), user-driven X-Ray transposition, Live Vision, 30+ local OS tools, MCP server, and 24/7 daemon.">
   <meta name="theme-color" content="#01070f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="MAJORIS 2.0">
   <meta property="og:title" content="MAJORIS 2.0 — Autonomous Cyan Holographic AI OS">
-  <meta property="og:description" content="Ultra-performant electric-cyan Arc-Reactor HUD with live telemetry gauges, streaming on-device Qwen 2.5 LLM, automatic Piper/Kokoro human neural voice (EN & FR), X-Ray transposition, 23 local OS tools, and MCP bridge.">
+  <meta property="og:description" content="Electric-cyan Arc-Reactor HUD with live telemetry, streaming on-device LLM, Piper/Kokoro human neural voice (EN & FR), X-Ray transposition, 30+ local OS tools, and MCP bridge.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/preview-core.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="web/icons/icon.svg">
-  <link rel="apple-touch-icon" href="web/icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="web/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="web/icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Rajdhani:wght@500;600;700&display=swap">
@@ -47,7 +48,7 @@
         <div class="hud-sub">
           <span id="core-status" class="core-status">CORE STANDBY</span>
           <span id="hud-clock" class="hud-clock">--:--:--</span>
-          <span id="daemon-pill" class="status-pill">STANDALONE LOCAL PWA</span>
+          <span id="daemon-pill" class="status-pill">LOCAL PWA</span>
         </div>
       </div>
     </div>
@@ -59,7 +60,7 @@
       <button type="button" class="hud-tab" data-open-drawer="workflows" aria-pressed="false">Playbooks</button>
       <button type="button" class="hud-tab" data-open-drawer="missions" aria-pressed="false">24/7</button>
       <button type="button" class="hud-tab" data-open-drawer="memory" aria-pressed="false">Memory</button>
-      <button type="button" class="hud-tab" data-open-drawer="connect" aria-pressed="false">Install &amp; Link</button>
+      <button type="button" class="hud-tab" data-open-drawer="connect" aria-pressed="false">Link</button>
     </nav>
 
     <div class="hud-right">
@@ -88,7 +89,7 @@
     <section class="tac-panel">
       <header class="tac-head">
         <span>SYS // TELEMETRY</span>
-        <span id="tel-tools" class="tac-badge">23 TOOLS</span>
+        <span id="tel-tools" class="tac-badge">STANDALONE</span>
       </header>
       <div class="gauge-row">
         <div class="gauge">
@@ -96,27 +97,27 @@
             <circle class="g-bg" cx="32" cy="32" r="26"/>
             <circle id="gauge-cpu" class="g-fg" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"/>
           </svg>
-          <div class="g-val"><strong id="gauge-cpu-txt">0%</strong><span>CPU</span></div>
+          <div class="g-val"><strong id="gauge-cpu-txt">--</strong><span>CPU</span></div>
         </div>
         <div class="gauge">
           <svg viewBox="0 0 64 64" aria-hidden="true">
             <circle class="g-bg" cx="32" cy="32" r="26"/>
             <circle id="gauge-ram" class="g-fg g-fg--ice" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"/>
           </svg>
-          <div class="g-val"><strong id="gauge-ram-txt">0%</strong><span>RAM</span></div>
+          <div class="g-val"><strong id="gauge-ram-txt">--</strong><span>RAM</span></div>
         </div>
         <div class="gauge">
           <svg viewBox="0 0 64 64" aria-hidden="true">
             <circle class="g-bg" cx="32" cy="32" r="26"/>
-            <circle id="gauge-fps" class="g-fg g-fg--jade" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="28"/>
+            <circle id="gauge-fps" class="g-fg g-fg--cyan" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="28"/>
           </svg>
           <div class="g-val"><strong id="gauge-fps-txt">60</strong><span>FPS</span></div>
         </div>
       </div>
       <div class="tac-kv">
-        <span>HOST</span><strong id="tel-host">LOCAL PWA</strong>
+        <span>HOST</span><strong id="tel-host">BROWSER PWA</strong>
         <span>MEMORY</span><strong id="tel-mem">0 NODES</strong>
-        <span>MCP BRIDGE</span><strong>/api/mcp</strong>
+        <span>MCP BRIDGE</span><strong id="tel-mcp">DAEMON OFF</strong>
       </div>
     </section>
 
@@ -131,8 +132,14 @@
       </div>
       <canvas id="mini-scope" class="mini-scope" width="236" height="36" aria-label="Live acoustic waveform"></canvas>
       <div class="tac-actions">
-        <button type="button" id="btn-side-llm" class="tac-btn">⚡ Local AI</button>
-        <button type="button" id="btn-side-voice" class="tac-btn">◉ Voice Studio</button>
+        <button type="button" id="btn-side-llm" class="tac-btn">
+          <svg class="btn-svg" aria-hidden="true" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+          <span>Local AI</span>
+        </button>
+        <button type="button" id="btn-side-voice" class="tac-btn">
+          <svg class="btn-svg" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="9"/></svg>
+          <span>Voice</span>
+        </button>
       </div>
     </section>
 
@@ -147,11 +154,12 @@
 
   <!-- Compact Mobile/Tablet Telemetry Strip (<= 1179px) -->
   <div id="mobile-telemetry-bar" class="mobile-telemetry-bar" aria-label="Live compact telemetry">
-    <span>CPU <strong id="m-cpu">0%</strong></span>
-    <span>RAM <strong id="m-ram">0%</strong></span>
+    <span>CPU <strong id="m-cpu">--</strong></span>
+    <span>RAM <strong id="m-ram">--</strong></span>
     <span>FPS <strong id="m-fps">60</strong></span>
     <span class="m-hide">BRAIN <strong id="m-brain">LIVE</strong></span>
     <span>VOICE <strong id="m-voice">AUTO</strong></span>
+    <button type="button" id="btn-mobile-trace" class="msg__mini" data-open-drawer="glassbox">Trace</button>
   </div>
 
   <!-- RIGHT PERMANENT STREAMING MARKDOWN DIALOGUE HUD -->
@@ -159,21 +167,37 @@
     <header class="dialogue-head">
       <div class="dialogue-title">
         <span class="dialogue-dot"></span>
-        <span>NEURAL DIALOGUE // STREAM</span>
+        <span>NEURAL DIALOGUE</span>
       </div>
       <div class="dialogue-actions">
         <span id="dialogue-metrics" class="dialogue-metrics">READY</span>
-        <button type="button" id="btn-export-md" class="msg__mini" title="Export written session as Markdown">Export .md</button>
+        <button type="button" id="btn-export-md" class="msg__mini" title="Export written session as Markdown">Export</button>
         <button type="button" id="btn-clear-chat" class="msg__mini" title="Clear dialogue feed">Clear</button>
       </div>
     </header>
 
+    <div class="session-bar" role="group" aria-label="Dialogue sessions">
+      <label for="session-select" class="sr-only">Active session</label>
+      <select id="session-select" class="session-select"></select>
+      <button type="button" id="btn-new-session" class="msg__mini" title="Start new session">+ New</button>
+      <button type="button" id="btn-del-session" class="msg__mini" title="Delete current session">Del</button>
+    </div>
+
     <div id="engine-banner" class="engine-banner">
-      <span id="engine-status-text">Brain: <strong>Live Knowledge</strong> · Voice: <strong id="banner-voice">OS Natural</strong></span>
+      <span id="engine-status-text">Brain: <strong id="banner-brain">Live Knowledge</strong> · Voice: <strong id="banner-voice">OS Natural</strong></span>
       <div class="engine-btns">
-        <button type="button" id="btn-quick-llm" class="msg__mini" title="Download and run Qwen 2.5 locally on your GPU/CPU (100% offline, zero API key)">⚡ Load Local AI</button>
-        <button type="button" id="btn-quick-voice" class="msg__mini" title="Download Piper Neural Human Voice (EN/FR, OPFS cached, zero API key)">◉ Human Voice</button>
-        <button type="button" id="btn-stop-gen" class="msg__mini msg__mini--warn" hidden title="Stop current generation">■ Stop</button>
+        <button type="button" id="btn-quick-llm" class="msg__mini" title="Download and run local LLM in browser worker">
+          <svg class="btn-svg" aria-hidden="true" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+          <span>Local AI</span>
+        </button>
+        <button type="button" id="btn-quick-voice" class="msg__mini" title="Load Piper Neural Human Voice (EN/FR)">
+          <svg class="btn-svg" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="9"/></svg>
+          <span>Voice</span>
+        </button>
+        <button type="button" id="btn-stop-gen" class="msg__mini msg__mini--warn" hidden title="Stop current generation">
+          <svg class="btn-svg" aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/></svg>
+          <span>Stop</span>
+        </button>
       </div>
     </div>
 
@@ -183,15 +207,21 @@
   <!-- Bottom Floating Holographic Command Bar -->
   <footer class="hud-bottom">
     <div class="quick-chips">
-      <button type="button" id="chip-transpose" class="holo-chip"><span class="chip-dot"></span>Transpose URL / YouTube</button>
+      <button type="button" id="chip-transpose" class="holo-chip"><span class="chip-dot"></span>Transpose URL</button>
       <label class="holo-chip">
-        <span class="chip-dot"></span>Drop / Open File
+        <span class="chip-dot"></span>Open File
         <input id="file-input" type="file" multiple class="sr-only">
       </label>
-      <button type="button" id="chip-vision" class="holo-chip"><span class="chip-dot"></span>Live Vision</button>
-      <button type="button" id="chip-brain" class="holo-chip"><span class="chip-dot"></span>Local Neural AI</button>
-      <button type="button" id="chip-voice" class="holo-chip holo-chip--jade"><span class="chip-dot"></span>Human Voice</button>
-      <button type="button" id="chip-audit" class="holo-chip holo-chip--jade"><span class="chip-dot"></span>System Audit</button>
+      <button type="button" id="chip-vision" class="holo-chip" data-action="camera"><span class="chip-dot"></span>Camera Vision</button>
+      <button type="button" id="chip-brain" class="holo-chip"><span class="chip-dot"></span>Local AI</button>
+      <button type="button" id="chip-voice" class="holo-chip"><span class="chip-dot"></span>Neural Voice</button>
+      <button type="button" id="chip-audit" class="holo-chip"><span class="chip-dot"></span>System Audit</button>
+    </div>
+
+    <div id="active-artifact-chip" class="artifact-chip" data-artifact-chip hidden>
+      <svg class="btn-svg" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      <span id="active-artifact-label">Artifact attached</span>
+      <button type="button" id="btn-clear-artifact" class="artifact-chip__x" aria-label="Detach active artifact">×</button>
     </div>
 
     <form id="cmd-form" class="omnibar" autocomplete="off">
@@ -199,7 +229,7 @@
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
       </button>
       <label for="cmd-input" class="sr-only">Ask Majoris anything in English or French, paste a link, or run a command</label>
-      <input id="cmd-input" type="text" placeholder="Ask Majoris anything (EN/FR), weather, FX, sha256, py:, paste URL, or press ⌘K…" enterkeyhint="send">
+      <textarea id="cmd-input" rows="1" placeholder="Ask Majoris anything (EN/FR), weather, math, py:, paste URL or press Ctrl+K…" enterkeyhint="send"></textarea>
       <label class="wake-toggle" title="Continuous hands-free wake-word ('Hey Majoris ...')">
         <input id="chk-wake" type="checkbox">
         <span>Wake</span>
@@ -209,23 +239,24 @@
     </form>
   </footer>
 
-  <!-- DRAWER 1: Glass-Box Live Trace -->
+  <!-- DRAWER 1: Glass-Box Live Trace & Approvals -->
   <aside class="drawer" data-drawer="glassbox" hidden aria-label="Glass-Box live trace">
     <div class="drawer__head">
       <h2>Glass-Box Live Trace</h2>
       <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">Complete live visibility into intent parsing, memory recall, parallel tool calls, streaming latency, MCP invocations, and 24/7 cycles.</p>
+    <p class="drawer__sub">Complete live visibility into intent parsing, memory recall, parallel tool calls, safety approvals, latency, MCP invocations, and 24/7 cycles.</p>
+    <div id="glassbox-approvals" class="gb-approvals"></div>
     <div id="glassbox-stream" class="gb-stream"></div>
   </aside>
 
-  <!-- DRAWER 2: On-Device Local Neural AI Engine (WebGPU / WASM Qwen 2.5 + Llama 3.2) -->
+  <!-- DRAWER 2: On-Device Local Neural AI Engine (WebGPU / WASM) -->
   <aside class="drawer" data-drawer="brain" hidden aria-label="On-Device Local Neural Brain">
     <div class="drawer__head">
       <h2>Local Neural Brain</h2>
       <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">Run a real open-weight Large Language Model 100% locally inside your browser (WebGPU GPU or universal WASM CPU with live TextStreamer) — zero API keys, cached offline after first download.</p>
+    <p class="drawer__sub">Run an open-weight Large Language Model locally in a dedicated Web Worker (WebGPU or WASM) — zero API keys, cached offline after first download.</p>
     <form id="brain-form" class="drawer-form">
       <label>On-Device Neural Model
         <select id="cfg-browser-model"></select>
@@ -234,23 +265,28 @@
       <p id="brain-progress-text" class="drawer__sub">Status: Ready to initialize on demand (or auto-uses local Ollama if running).</p>
       <div class="msn-actions">
         <button type="submit" id="btn-load-brain" class="mini-btn mini-btn--primary">Download &amp; Activate Model</button>
-        <button type="button" id="btn-purge-brain" class="mini-btn mini-btn--danger">Purge Model Cache</button>
+        <button type="button" id="btn-clear-brain-cache" class="mini-btn mini-btn--danger">Clear Model Cache</button>
       </div>
     </form>
   </aside>
 
-  <!-- DRAWER 3: Human Neural Voice Studio (Piper VITS EN/FR + Kokoro-82M + Local/Cloud Studio) -->
+  <!-- DRAWER 3: Human Neural Voice Studio -->
   <aside class="drawer" data-drawer="voice" hidden aria-label="Human Neural Voice Studio">
     <div class="drawer__head">
       <h2>Human Neural Voice Studio</h2>
       <button type="button" class="drawer-close" aria-label="Close">×</button>
     </div>
-    <p class="drawer__sub">Natural human speech running 100% locally inside your browser via <strong>Piper VITS WASM</strong> (OPFS-cached offline, ~60 MB per voice) or <strong>Kokoro-82M ONNX</strong> — zero API keys, or connect local Kokoro/Piper, OpenAI HD, or ElevenLabs.</p>
+    <p class="drawer__sub">Natural human speech running locally in a Web Worker via <strong>Piper VITS ONNX</strong> (~60 MB cached offline) or <strong>Kokoro-82M</strong> — or connect local daemon TTS, OpenAI HD, or ElevenLabs.</p>
+
+    <div id="audio-blocked-banner" class="alert-banner" hidden>
+      <span>Audio output paused by browser autoplay policy.</span>
+      <button type="button" id="btn-unlock-audio" class="mini-btn mini-btn--primary">Unlock Audio</button>
+    </div>
 
     <div class="install-card">
       <h3>One-Click On-Device Human Voices (Zero API Key)</h3>
       <div class="progress-bar"><div id="voice-progress-fill" class="progress-bar__fill"></div></div>
-      <p id="voice-progress-text" class="drawer__sub">Checking local OPFS cache…</p>
+      <p id="voice-progress-text" class="drawer__sub">Checking local neural cache…</p>
       <div class="msn-actions">
         <button type="button" id="btn-enable-vits-en" class="mini-btn mini-btn--primary">English Male (Alan UK)</button>
         <button type="button" id="btn-enable-vits-fr-m" class="mini-btn mini-btn--primary">French Male (Tom FR)</button>
@@ -259,19 +295,27 @@
       </div>
       <label class="inline-check">
         <input id="chk-autowarm-voice" type="checkbox" checked>
-        <span>Auto-load human neural voice on startup (cached permanently)</span>
+        <span>Auto-load neural voice on startup</span>
+      </label>
+      <label class="inline-check">
+        <input id="chk-continuous" type="checkbox">
+        <span>Continuous hands-free conversation loop</span>
+      </label>
+      <label class="inline-check">
+        <input id="chk-barge-in" type="checkbox" checked>
+        <span>Voice barge-in (interrupt speech when speaking)</span>
       </label>
     </div>
 
     <form id="voice-form" class="drawer-form">
       <label>Active Voice Engine
         <select id="cfg-voice-provider">
-          <option value="auto">Auto (On-Device Neural → Local Daemon → Studio → Best OS)</option>
-          <option value="browser-vits">On-Device Piper Neural WASM (Human EN / FR)</option>
-          <option value="browser-kokoro">On-Device Kokoro-82M Neural ONNX (Studio EN)</option>
+          <option value="auto">Auto (Local Daemon → On-Device Neural → Studio → OS)</option>
+          <option value="browser-vits">On-Device Piper Neural (Human EN / FR)</option>
+          <option value="browser-kokoro">On-Device Kokoro-82M Neural (Studio EN)</option>
           <option value="local-neural">Local Daemon TTS Server (Kokoro / Piper :8880)</option>
-          <option value="openai">OpenAI HD Neural (tts-1-hd: onyx / nova / sage)</option>
-          <option value="elevenlabs">ElevenLabs Multilingual v2 (EN / FR)</option>
+          <option value="openai">OpenAI HD Neural (gpt-4o-mini-tts / tts-1-hd)</option>
+          <option value="elevenlabs">ElevenLabs Multilingual (EN / FR)</option>
           <option value="browser-os">Fallback OS Voice</option>
         </select>
       </label>
@@ -280,9 +324,9 @@
       </label>
       <input id="cfg-voice-custom" type="text" placeholder="Optional Neural Voice ID (e.g. onyx, nova, bm_george, fr_FR-tom-medium)">
       <input id="cfg-tts-url" type="url" placeholder="Optional Local TTS Endpoint (e.g. http://127.0.0.1:8880)">
-      <input id="cfg-tts-key" type="password" placeholder="Optional OpenAI / ElevenLabs Key (stored strictly locally)">
+      <input id="cfg-tts-key" type="password" placeholder="Optional OpenAI / ElevenLabs Key (session-only by default)">
       <div class="drawer-form__row">
-        <label>Cadence <input id="cfg-voice-speed" type="range" min="0.84" max="1.2" step="0.02" value="0.98"></label>
+        <label>Cadence <input id="cfg-voice-speed" type="range" min="0.80" max="1.25" step="0.02" value="0.98"></label>
         <span id="voice-speed-val" class="core-status">0.98×</span>
       </div>
       <div class="msn-actions">
@@ -302,6 +346,7 @@
     <p class="drawer__sub">Multi-step autonomous pipelines for system health diagnostics, workspace Git &amp; code review, multi-source research, and daily briefings.</p>
     <form id="wf-topic-form" class="drawer-form">
       <input id="wf-topic" type="text" placeholder="Enter your own topic for Deep Research Brief…">
+      <button type="submit" class="mini-btn mini-btn--primary">Run Deep Research</button>
     </form>
     <div id="workflows-list" class="drawer-list"></div>
   </aside>
@@ -334,11 +379,15 @@
     <div id="memory-list" class="drawer-list"></div>
   </aside>
 
-  <!-- DRAWER 7: Install Everywhere, Local Daemon, Ollama & MCP -->
+  <!-- DRAWER 7: Install Everywhere, QR LAN Pairing, Ollama & MCP -->
   <aside class="drawer drawer--wide" data-drawer="connect" hidden aria-label="Install and Connect Local Daemon">
     <div class="drawer__head">
-      <h2>Install Everywhere, Ollama &amp; MCP</h2>
+      <h2>Install Everywhere, Pairing &amp; MCP</h2>
       <button type="button" class="drawer-close" aria-label="Close">×</button>
+    </div>
+
+    <div id="mixed-content-banner" class="alert-banner alert-banner--amber" hidden>
+      <span>HTTPS page cannot call an insecure HTTP LAN daemon directly. Use the daemon URL itself on your LAN, enable TLS (`--tls-cert`/`--tls-key`), or use a secure tunnel.</span>
     </div>
 
     <div class="install-grid">
@@ -353,43 +402,52 @@
         <button type="button" class="mini-btn" data-copy-cmd="irm https://raw.githubusercontent.com/halifaabdourahmane93-wq/majoris-2/main/installers/install.ps1 | iex">Copy</button>
       </div>
       <div class="install-card">
-        <h3>iPhone (iOS) &amp; Android App + LAN Link</h3>
-        <p>Safari (iOS): <strong>Share → Add to Home Screen</strong>. Chrome (Android): tap <strong>Install</strong>. Enter your computer's LAN address below (<code>http://192.168.x.x:7777</code>) to control your computer 24/7 by voice.</p>
+        <h3>Mobile LAN Pairing (QR + PIN)</h3>
+        <div id="pair-qr-box" class="pair-qr-box">Connect a running daemon to generate a live pairing QR code.</div>
+        <div class="drawer-form__row">
+          <span class="core-status">PIN: <strong id="pair-pin-val">------</strong></span>
+          <button type="button" id="btn-refresh-pair" class="mini-btn">Generate QR</button>
+        </div>
       </div>
       <div class="install-card">
-        <h3>MCP JSON-RPC 2.0 Server (Claude / Cursor / IDE)</h3>
+        <h3>MCP Streamable HTTP (2025-03-26)</h3>
         <code>POST http://127.0.0.1:7777/api/mcp</code>
+        <p class="drawer__sub">Or stdio: <code>node cli.mjs mcp-stdio</code></p>
         <button type="button" class="mini-btn" data-copy-cmd="http://127.0.0.1:7777/api/mcp">Copy Endpoint</button>
       </div>
     </div>
 
     <form id="connect-form" class="drawer-form">
-      <h3>Link Local Daemon / Ollama / OpenAI-Compatible Endpoint</h3>
+      <h3>Link Local Daemon / Ollama / Provider Endpoint</h3>
       <input id="cfg-daemon" type="url" placeholder="Local Daemon URL (e.g. http://127.0.0.1:7777 or http://192.168.1.25:7777)">
-      <input id="cfg-token" type="password" placeholder="Optional LAN Auth Token (MAJORIS_TOKEN)">
+      <input id="cfg-token" type="password" placeholder="Optional LAN Auth Token (Bearer)">
       <div class="drawer-form__row">
-        <input id="cfg-llm-base" type="url" placeholder="Local LLM API (e.g. http://127.0.0.1:11434/v1)">
-        <input id="cfg-llm-model" type="text" placeholder="Model (e.g. llama3.2, qwen2.5, llama3.2-vision)">
+        <input id="cfg-llm-base" type="url" placeholder="OpenAI-Compat API (e.g. http://127.0.0.1:11434/v1)">
+        <input id="cfg-llm-model" type="text" placeholder="Model (e.g. qwen2.5, llama3.2, gpt-4o-mini)">
       </div>
-      <input id="cfg-llm-key" type="password" placeholder="Optional API Key (stored strictly locally)">
-      <button type="submit" class="mini-btn mini-btn--primary">Save &amp; Connect</button>
+      <input id="cfg-llm-key" type="password" placeholder="Optional API Key (stored in sessionStorage only)">
+      <p class="drawer__sub">Security hygiene: API keys are kept strictly in session memory (`sessionStorage`) by default and cleared when the tab closes.</p>
+      <div class="msn-actions">
+        <button type="submit" class="mini-btn mini-btn--primary">Save &amp; Connect</button>
+        <button type="button" id="btn-purge-local" data-action="purge-local" class="mini-btn mini-btn--danger">Purge Local Data</button>
+      </div>
     </form>
   </aside>
 
-  <!-- NATIVE MODAL 1: User-Driven Transpose URL / YouTube / Local Media (Zero Random Videos!) -->
+  <!-- NATIVE MODAL 1: User-Driven Transpose URL / YouTube / Local Media -->
   <dialog id="transpose-dialog" class="hud-dialog" closedby="any" aria-labelledby="transpose-title">
     <div class="modal-body">
       <div class="drawer__head">
         <h1 id="transpose-title">Transpose Your Own Media or Link</h1>
         <button type="button" id="btn-close-transpose" class="drawer-close" aria-label="Close">×</button>
       </div>
-      <p class="drawer__sub">Paste <strong>your own</strong> YouTube URL, webpage, GitHub repository, or arXiv link — or drop any local video, audio, image, CSV, JSON, or code file directly onto the cyan arc core.</p>
+      <p class="drawer__sub">Paste <strong>your own</strong> YouTube URL, webpage, GitHub repository, or arXiv link — or drop any local video, audio, image, PDF, CSV, JSON, or code file directly onto the cyan arc core.</p>
       <form id="transpose-form" class="drawer-form">
         <input id="transpose-url-input" type="url" autofocus placeholder="https://www.youtube.com/watch?v=... or any webpage / GitHub / arXiv URL" required>
         <div class="msn-actions">
           <button type="submit" class="mini-btn mini-btn--primary">Transpose Into Core</button>
           <label class="mini-btn">
-            Choose Local File (Video / Audio / Image / Code)
+            Choose Local File
             <input id="transpose-file-input" type="file" multiple class="sr-only">
           </label>
         </div>

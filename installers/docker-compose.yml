@@ -10,21 +10,18 @@ services:
     environment:
       - MAJORIS_HOST=0.0.0.0
       - MAJORIS_PORT=7777
-      - MAJORIS_OLLAMA_URL=http://ollama:11434
+      - MAJORIS_TTS_URL=http://kokoro-tts:8880
     volumes:
-      - majoris_data:/root/.majoris
-    depends_on:
-      - ollama
+      - majoris_data:/home/majoris/.majoris
+      - ${PWD}:/workspace
 
-  ollama:
-    image: ollama/ollama:latest
-    container_name: majoris-ollama
+  kokoro-tts:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: majoris-kokoro-tts
+    profiles: ["voice"]
     restart: unless-stopped
     ports:
-      - "11434:11434"
-    volumes:
-      - ollama_models:/root/.ollama
+      - "8880:8880"
 
 volumes:
   majoris_data:
-  ollama_models:

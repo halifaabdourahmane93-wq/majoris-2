@@ -1,1363 +1,1434 @@
 // MAJORIS 2.0 — Master Electric-Cyan Holographic Spatial Intelligence OS Orchestrator.
-// Wires: 60-120fps Arc-Reactor Core, 3-zone Live Telemetry Gauges & Glass-Box Trace Rail,
-// Mini Audio Oscilloscope, NDJSON Streaming Daemon (/api/agent/stream) with Abort & tok/s,
-// On-Device WebGPU/WASM Qwen 2.5 LLM, Automatic OPFS-Cached Human Neural Voice (Piper EN/FR & Kokoro-82M)
-// with Sentence-Level Streaming Speech Queue, User-Driven X-Ray Transposition, and Native <dialog> Modals.
+// Wires: 60-120fps Arc-Reactor Core, honest telemetry & Glass-Box trace/approvals,
+// streaming-safe Markdown with syntax highlighting & Copy buttons, persistent multi-session chat,
+// Web Worker Local LLM & Piper/Kokoro Neural Voice (EN/FR), Spatial X-Ray Transposer,
+// QR LAN Pairing, and session-only key hygiene.
 
 import { HolographicArcCore } from './arcCore.js';
-import { BrowserNeuralLLM, BROWSER_MODELS } from './neuralEngine.js';
-import { MajorisVoice } from './voice.js';
-import { SpatialStage } from './spatialHud.js';
-import { transposeFile, transposeUrl, captureVisionFrame } from './transposer.js';
-import { BrowserBrain, BUILTIN_WORKFLOWS } from './localBrain.js';
+import { NeuralEngine, BROWSER_MODELS } from './neuralEngine.js';
+import { VoiceEngine, detectLang } from './voice.js';
+import { SpatialHud } from './spatialHud.js';
+import { transposeFile, transposeInput, transposeClipboardEvent, captureVisionFrame, compactArtifactForContext } from './transposer.js';
+import { LocalBrain, BUILTIN_WORKFLOWS } from './localBrain.js';
 
-const $ = (s) => document.querySelector(s);
-const $$ = (s) => [...document.querySelectorAll(s)];
-const GAUGE_CIRC = 163.36; // 2 * Math.PI * 26
-
-const state = {
-  lang: 'auto',
-  persona: localStorage.getItem('majoris_persona') || 'core',
-  daemonUrl: localStorage.getItem('majoris_daemon_url') || (location.port === '7777' ? location.origin : ''),
-  daemonToken: localStorage.getItem('majoris_daemon_token') || '',
-  daemonOnline: false,
-  llmConfig: JSON.parse(localStorage.getItem('majoris_llm_cfg') || '{}'),
-  voiceConfig: JSON.parse(localStorage.getItem('majoris_voice_cfg') || '{"provider":"auto","speed":0.98,"vitsVoiceEn":"en_GB-alan-medium","vitsVoiceFr":"fr_FR-tom-medium"}'),
-  autoWarmVoice: localStorage.getItem('majoris_autowarm_voice') !== 'off',
-  sse: null,
-  deferredInstallPrompt: null,
-  traceLog: [],
-  sessionLog: [],
-  workflows: BUILTIN_WORKFLOWS,
-  lastVisionDataUrl: '',
-  activeArtifact: null,
-  streamAbort: null,
-  lastLatencyMs: 0,
-  cpuPct: 0,
-  ramPct: 0,
-  audioBins: null,
-  audioLevel: 0,
-};
-
-const core = new HolographicArcCore($('#arc-canvas'));
-const neuralLLM = new BrowserNeuralLLM();
-const brain = new BrowserBrain();
-
-const voice = new MajorisVoice({
-  onTranscript: ({ text, final }) => {
-    $('#cmd-input').value = text;
-    if (final) submitCommand(text);
-  },
-  onStateChange: (mode) => {
-    core.setMode(mode);
-    updateOrbStatus(mode);
-    const micBtn = $('#btn-mic');
-    micBtn.setAttribute('aria-pressed', String(voice.listening));
-    micBtn.classList.toggle('is-live', voice.listening);
-  },
-  onAudioLevel: (bins, level) => {
-    state.audioBins = bins;
-    state.audioLevel = level;
-    core.setAudioSpectrum(bins, level);
-  },
-  onVoiceBackend: (label) => {
-    const clean = String(label || 'OS Natural').slice(0, 20);
-    if ($('#tel-voice')) $('#tel-voice').textContent = clean.toUpperCase();
-    if ($('#m-voice')) $('#m-voice').textContent = clean.slice(0, 10).toUpperCase();
-    if ($('#banner-voice')) $('#banner-voice').textContent = clean;
-    core.setHudData({ voice: clean.toUpperCase() });
-    populateVoiceSelect();
-  },
-  onNeuralProgress: ({ progress, text, error }) => {
-    const pct = Math.round((progress || 0) * 100);
-    core.setLoadProgress(progress || 0, pct < 100 ? `NEURAL VOICE ${pct}%` : '');
-    if ($('#voice-progress-fill')) $('#voice-progress-fill').style.inlineSize = `${pct}%`;
-    if ($('#voice-progress-text')) $('#voice-progress-text').textContent = text || '';
-    if (progress >= 1) {
-      setTimeout(() => core.setLoadProgress(0, ''), 900);
-      $('#btn-quick-voice')?.classList.add('is-ready');
-      $('#btn-side-voice')?.classList.add('is-ready');
-      if ($('#btn-quick-voice')) $('#btn-quick-voice').textContent = '✓ Human Voice';
-    }
-    if (error) pushTrace({ phase: 'error', thought: error });
-  },
-});
-voice.setConfig(state.voiceConfig);
-
-function compactArtifactForWire(item) {
-  if (!item?.title) return null;
-  return {
-    kind: item.kind,
-    title: item.title,
-    author: item.author || '',
-    chapters: (item.chapters || []).slice(0, 10),
-    description: String(item.description || '').slice(0, 1500),
-    transcript: String(item.transcript || '').slice(0, 2000),
-    excerpt: String(item.excerpt || '').slice(0, 1600),
-  };
+export function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[c]));
 }
 
-function setActiveArtifact(item) {
-  state.activeArtifact = item || null;
-  brain.setActiveArtifact(item);
+function sanitizeHref(raw) {
+  const s = String(raw || '').trim();
+  if (!/^https?:\/\//i.test(s)) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.href;
+  } catch {
+    return '';
+  }
 }
 
-const stage = new SpatialStage({
-  host: $('#spatial-stage'),
-  arcCore: core,
-  onFocusItem: (item) => setActiveArtifact(item),
-  onDropToCore: async (item) => {
-    setActiveArtifact(item);
-    core.setMode('transposing');
-    core.pulseShockwave([0, 229, 255], 2);
-    voice.playSfx('transpose');
-    pushTrace({ phase: 'transpose', tool: 'spatial.core', thought: `Locked "${item.title}" onto cyan arc core` });
-    const summary = item.description || item.excerpt || item.title;
-    brain.remember({ kind: item.kind, title: item.title, content: summary, tags: [item.kind || 'artifact'] });
-    if (item.dataUrl) state.lastVisionDataUrl = item.dataUrl;
-    renderMemoryPanel();
-    const fr = state.lang === 'fr';
-    const msg = fr
-      ? `**Objet verrouillé dans le noyau :** « ${item.title} ».\n\nLe calque X-Ray cyan est actif. Posez-moi n'importe quelle question sur son contenu.`
-      : `**Locked into Majoris core:** "${item.title}".\n\nCyan X-Ray data is indexed. Ask any question about it.`;
-    appendMessage('assistant', msg, { meta: 'SPATIAL TRANSPOSITION', lang: fr ? 'fr' : 'en' });
-    voice.speak(msg, fr ? 'fr' : 'en');
-    setTimeout(() => core.setMode('idle'), 1100);
-  },
-  onAskItem: (item) => {
-    setActiveArtifact(item);
-    if (item.dataUrl) state.lastVisionDataUrl = item.dataUrl;
-    const inp = $('#cmd-input');
-    inp.value = state.lang === 'fr'
-      ? `Résume et analyse « ${item.title} »`
-      : `Summarize and analyze "${item.title}"`;
-    inp.focus();
-  },
-});
-
-function escapeHtml(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function highlightCode(rawCode, lang = '') {
+  let s = escapeHtml(rawCode);
+  if (/^(?:js|javascript|ts|typescript|mjs|py|python|json|bash|sh|css)$/i.test(lang)) {
+    const tokens = [];
+    const stash = (cls, txt) => {
+      const idx = tokens.length;
+      tokens.push(`<span class="${cls}">${txt}</span>`);
+      return `\u0000TK${idx}\u0000`;
+    };
+    s = s.replace(/(\/\/[^\n]*|#[^\n]*)/g, (m) => stash('tok-cmt', m));
+    s = s.replace(/(&quot;(?:\\.|[^&])*?&quot;|&#39;(?:\\.|[^&])*?&#39;)/g, (m) => stash('tok-str', m));
+    s = s.replace(/\b(const|let|var|function|return|if|else|for|while|class|import|export|from|async|await|def|true|false|null|None|new|try|catch|throw)\b/g, '<span class="tok-kw">$1</span>');
+    s = s.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+    s = s.replace(/\u0000TK(\d+)\u0000/g, (_, i) => tokens[Number(i)] || '');
+  }
+  return s;
 }
 
-// Rich lightweight Markdown renderer (code blocks, headings, tables, lists, bold, italic, links)
-function renderMarkdown(md) {
-  let src = String(md || '');
+/**
+ * Streaming-safe Markdown renderer with code/inline-code protection before inline emphasis,
+ * full HTML escaping (XSS-safe), H1-H3, ordered/unordered lists, blockquotes, hr, tables,
+ * syntax highlighting, and Copy buttons.
+ */
+export function renderMarkdown(md) {
+  const src = String(md ?? '');
+  if (!src) return '';
+
+  // 1. Protect fenced code blocks (handle unclosed trailing fence gracefully during streaming)
   const codeBlocks = [];
-  src = src.replace(/```([a-z0-9_-]*)\n?([\s\S]*?)```/gi, (_, _lang, code) => {
+  const fenced = src.replace(/```([a-z0-9_+-]*)\n?([\s\S]*?)(?:```|$)/gi, (_, lang, code) => {
     const idx = codeBlocks.length;
-    codeBlocks.push(`<pre><code>${escapeHtml(code.trim())}</code></pre>`);
-    return `@@CODE_${idx}@@`;
+    const safeLang = escapeHtml((lang || 'code').toLowerCase());
+    const cleanCode = String(code || '').replace(/\n$/, '');
+    codeBlocks.push(
+      `<div class="code-block"><div class="code-block__bar"><span>${safeLang}</span><button type="button" class="code-copy-btn" data-copy-code="1" data-raw-idx="${idx}">Copy</button></div><pre><code class="lang-${safeLang}">${highlightCode(cleanCode, safeLang)}</code></pre></div>`
+    );
+    return `\n\n@@CODE_${idx}@@\n\n`;
   });
 
-  const blocks = src.split(/\n{2,}/).map((block) => {
+  const formatInline = (raw) => {
+    // Protect inline code spans FIRST so `a * b * c` stays literal with zero <em>
+    const inlineCodes = [];
+    let s = String(raw ?? '').replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = inlineCodes.length;
+      inlineCodes.push(`<code>${escapeHtml(code)}</code>`);
+      return `@@IC_${idx}@@`;
+    });
+
+    s = escapeHtml(s);
+    // Safe Markdown links only (http/https)
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
+      const safe = sanitizeHref(href.replace(/&amp;/g, '&'));
+      return safe ? `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+    s = s.replace(/@@IC_(\d+)@@/g, (_, i) => inlineCodes[Number(i)] || '');
+    return s;
+  };
+
+  const blocks = fenced.split(/\n{2,}/).map((block) => {
     const trimmed = block.trim();
     if (!trimmed) return '';
     if (/^@@CODE_\d+@@$/.test(trimmed)) return trimmed;
+    if (/^(?:---|\*\*\*|___)$/.test(trimmed)) return '<hr>';
 
     const lines = trimmed.split('\n');
-    if (lines.length === 1 && /^###\s+/.test(lines[0])) return `<h3>${formatInline(lines[0].replace(/^###\s+/, ''))}</h3>`;
-    if (lines.length === 1 && /^##\s+/.test(lines[0])) return `<h2>${formatInline(lines[0].replace(/^##\s+/, ''))}</h2>`;
-
-    // Markdown table support
+    // Markdown table
     if (lines.length >= 2 && lines[0].includes('|') && /^\s*\|?\s*[-:]+[-|:\s]*$/.test(lines[1])) {
       const parseRow = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
       const headers = parseRow(lines[0]).map((h) => `<th>${formatInline(h)}</th>`).join('');
-      const rows = lines.slice(2).filter((r) => r.includes('|')).map((r) => `<tr>${parseRow(r).map((c) => `<td>${formatInline(c)}</td>`).join('')}</tr>`).join('');
+      const rows = lines.slice(2).filter((r) => r.includes('|'))
+        .map((r) => `<tr>${parseRow(r).map((c) => `<td>${formatInline(c)}</td>`).join('')}</tr>`).join('');
       return `<table><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`;
     }
 
+    // Blockquote
+    if (lines.every((l) => /^\s*>\s?/.test(l))) {
+      return `<blockquote>${lines.map((l) => formatInline(l.replace(/^\s*>\s?/, ''))).join('<br>')}</blockquote>`;
+    }
+
+    // Ordered list
+    if (lines.every((l) => /^\s*\d+\.\s+/.test(l))) {
+      return `<ol>${lines.map((l) => `<li>${formatInline(l.replace(/^\s*\d+\.\s+/, ''))}</li>`).join('')}</ol>`;
+    }
+
+    // Unordered list
     if (lines.every((l) => /^\s*[-*•]\s+/.test(l))) {
       return `<ul>${lines.map((l) => `<li>${formatInline(l.replace(/^\s*[-*•]\s+/, ''))}</li>`).join('')}</ul>`;
     }
-    return `<p>${lines.map((l) => formatInline(l)).join('<br>')}</p>`;
+
+    // Headings & mixed paragraphs
+    const outParts = [];
+    let pLines = [];
+    const flushP = () => {
+      if (pLines.length) {
+        outParts.push(`<p>${pLines.map((l) => formatInline(l)).join('<br>')}</p>`);
+        pLines = [];
+      }
+    };
+    for (const line of lines) {
+      if (/^###\s+/.test(line)) { flushP(); outParts.push(`<h3>${formatInline(line.replace(/^###\s+/, ''))}</h3>`); }
+      else if (/^##\s+/.test(line)) { flushP(); outParts.push(`<h2>${formatInline(line.replace(/^##\s+/, ''))}</h2>`); }
+      else if (/^#\s+/.test(line)) { flushP(); outParts.push(`<h1>${formatInline(line.replace(/^#\s+/, ''))}</h1>`); }
+      else pLines.push(line);
+    }
+    flushP();
+    return outParts.join('');
   }).filter(Boolean).join('');
 
   return blocks.replace(/@@CODE_(\d+)@@/g, (_, i) => codeBlocks[Number(i)] || '');
 }
 
-function formatInline(raw) {
-  let s = escapeHtml(raw);
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  return s;
+// Only boot browser HUD when DOM canvas is present (safe to import in Node unit tests)
+if (typeof document !== 'undefined' && document.getElementById('arc-canvas')) {
+  bootMajorisHud();
 }
 
-// ---------------------------------------------------------------------------
-// Live Dialogue Feed
-// ---------------------------------------------------------------------------
-function appendMessage(role, text, { meta = '', lang = 'en', streaming = false } = {}) {
-  const host = $('#chat-stream');
-  const card = document.createElement('article');
-  card.className = `msg msg--${role === 'user' ? 'user' : 'ai'}${streaming ? ' msg--streaming' : ''}`;
-  const ts = new Date().toLocaleTimeString('en-GB', { hour12: false });
+function bootMajorisHud() {
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const GAUGE_CIRC = 163.36;
+  const SESSIONS_KEY = 'majoris_sessions_v2';
+  const ACTIVE_SESSION_KEY = 'majoris_active_session_v2';
 
-  card.innerHTML = `
-    <div class="msg__head">
-      <span>${role === 'user' ? 'YOU' : 'MAJORIS 2.0'}${meta ? ` · ${escapeHtml(meta)}` : ''}</span>
-      <div class="msg__head-btns">
-        <span>${ts}</span>
-        ${role !== 'user' ? '<button type="button" class="msg__mini msg-speak">Speak</button><button type="button" class="msg__mini msg-copy">Copy</button>' : ''}
-      </div>
-    </div>
-    <div class="msg__body">${renderMarkdown(text)}</div>
-  `;
-
-  let currentText = text;
-  if (role !== 'user') {
-    card.querySelector('.msg-speak')?.addEventListener('click', () => voice.speak(currentText, lang));
-    const copyBtn = card.querySelector('.msg-copy');
-    copyBtn?.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(currentText); } catch { /* ignore */ }
-      copyBtn.textContent = 'Copied';
-      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
-    });
-  }
-
-  host.append(card);
-  host.scrollTop = host.scrollHeight;
-
-  const entry = { role, text, meta, at: new Date().toISOString() };
-  state.sessionLog.push(entry);
-  if (state.sessionLog.length > 100) state.sessionLog.shift();
-
-  return {
-    el: card,
-    update(newText, newMeta = '') {
-      currentText = newText;
-      entry.text = newText;
-      if (newMeta) {
-        entry.meta = newMeta;
-        card.querySelector('.msg__head span:first-child').textContent = `MAJORIS 2.0 · ${newMeta}`;
-      }
-      card.querySelector('.msg__body').innerHTML = renderMarkdown(newText);
-      host.scrollTop = host.scrollHeight;
-    },
-    finish(finalText, finalMeta = '', finalLang = 'en') {
-      lang = finalLang;
-      card.classList.remove('msg--streaming');
-      this.update(finalText, finalMeta);
-    },
+  const safeJson = (raw, fallback) => {
+    try { return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
   };
-}
 
-function exportSessionMarkdown() {
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  const md = `# MAJORIS 2.0 Session Dossier\n\n_Exported ${new Date().toISOString()}_\n\n` +
-    state.sessionLog.map((t) => `### ${t.role === 'user' ? 'User' : 'MAJORIS 2.0'} (${t.at}${t.meta ? ` · ${t.meta}` : ''})\n\n${t.text}\n`).join('\n---\n\n');
-  const blob = new Blob([md], { type: 'text/markdown' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `majoris-session-${stamp}.md`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-
-// ---------------------------------------------------------------------------
-// Glass-Box Live Trace (both left tactical rail AND expandable drawer!)
-// ---------------------------------------------------------------------------
-function formatTraceDetail(e) {
-  return e.thought
-    || (Array.isArray(e.steps)
-      ? (e.steps.length
-        ? `Plan (${e.steps.length}): ${e.steps.map((s) => s.tool).join(' → ')}`
-        : 'Direct synthesis')
-      : '')
-    || (e.tool ? `${e.tool}${e.durationMs !== undefined ? ` (${e.durationMs}ms)` : ''}${e.rationale ? ` — ${e.rationale}` : ''}` : '')
-    || (e.hits ? `Recalled ${e.hits.length} node(s): ${e.hits.map((h) => h.title.slice(0, 26)).join(' · ')}` : '')
-    || (e.backend ? `${e.backend} (${e.durationMs}ms${e.tokPerSec ? ` · ${e.tokPerSec} tok/s` : ''})` : '')
-    || e.summary
-    || `${e.phase || 'event'} ok`;
-}
-
-function pushTrace(evt) {
-  if (evt?.id && state.traceLog.some((x) => x.id === evt.id)) return;
-  state.traceLog.unshift({ time: new Date().toLocaleTimeString('en-GB', { hour12: false }), ...evt });
-  if (state.traceLog.length > 80) state.traceLog.length = 80;
-  renderTraceLog();
-}
-
-function renderTraceLog() {
-  const drawerHost = $('#glassbox-stream');
-  if (drawerHost) {
-    drawerHost.innerHTML = '';
-    for (const e of state.traceLog.slice(0, 28)) {
-      const row = document.createElement('div');
-      row.className = `gb-row gb-row--${(e.phase || 'info').replace('.', '-')}`;
-      row.innerHTML = `<span class="gb-time">${e.time}</span><span class="gb-phase">${escapeHtml(e.phase || 'evt')}</span><span class="gb-msg">${escapeHtml(formatTraceDetail(e))}</span>`;
-      drawerHost.append(row);
+  // Parse #pair= hash if user scanned a LAN QR code
+  const parsePairHash = () => {
+    const hash = location.hash || '';
+    if (!hash.startsWith('#pair=')) return;
+    const params = new URLSearchParams(hash.slice(1));
+    const pairUrl = params.get('pair');
+    const pairToken = params.get('token');
+    if (pairUrl && /^https?:\/\//i.test(pairUrl)) {
+      localStorage.setItem('majoris_daemon_url', pairUrl.replace(/\/+$/, ''));
     }
-  }
-  const railHost = $('#hud-trace-live');
-  if (railHost) {
-    railHost.innerHTML = '';
-    for (const e of state.traceLog.slice(0, 12)) {
-      const row = document.createElement('div');
-      row.className = `ht-row ht-row--${(e.phase || 'info').replace('.', '-')}`;
-      row.innerHTML = `<strong>${escapeHtml(e.phase || 'evt')}</strong>${escapeHtml(formatTraceDetail(e))}`;
-      railHost.append(row);
+    if (pairToken) {
+      sessionStorage.setItem('majoris_daemon_token', pairToken);
     }
-  }
-}
-
-function updateOrbStatus(mode) {
-  const labels = {
-    idle: state.daemonOnline ? 'LOCAL OS ONLINE · 24/7' : (neuralLLM.isReady ? 'LOCAL NEURAL ACTIVE' : 'CORE STANDBY'),
-    listening: 'LISTENING · VOICE CAPTURE',
-    thinking: 'COMPUTING · GLASS-BOX',
-    speaking: 'SPEAKING · NEURAL VOICE',
-    transposing: 'TRANSPOSING ARTIFACT',
-    loading: 'LOADING NEURAL ENGINE',
-    mission: '24/7 AUTONOMOUS CYCLE',
+    history.replaceState(null, '', location.pathname + location.search);
   };
-  $('#core-status').textContent = labels[mode] || 'ONLINE';
-  document.body.dataset.coreMode = mode;
-}
+  parsePairHash();
 
-function updateBrainBanner(label) {
-  if ($('#tel-brain')) $('#tel-brain').textContent = label.toUpperCase();
-  if ($('#m-brain')) $('#m-brain').textContent = label.split(' ')[0].toUpperCase();
-  core.setHudData({ brain: label.toUpperCase() });
-  const statusEl = $('#engine-status-text');
-  if (statusEl) {
-    const voiceLbl = $('#banner-voice')?.textContent || voice.activeVoiceLabel || 'OS Natural';
-    statusEl.innerHTML = `Brain: <strong>${escapeHtml(label)}</strong> · Voice: <strong id="banner-voice">${escapeHtml(voiceLbl)}</strong>`;
-  }
-}
+  const savedLlmMeta = safeJson(localStorage.getItem('majoris_llm_meta'), {});
+  const savedVoiceMeta = safeJson(localStorage.getItem('majoris_voice_cfg'), {
+    provider: 'auto',
+    speed: 0.98,
+    vitsVoiceEn: 'en_GB-alan-medium',
+    vitsVoiceFr: 'fr_FR-tom-medium',
+    continuousConversation: false,
+    bargeIn: true,
+  });
 
-// ---------------------------------------------------------------------------
-// Live Circular SVG Telemetry Gauges, Clock & Mini Acoustic Oscilloscope
-// ---------------------------------------------------------------------------
-function setGauge(circleId, txtId, pct, labelOverride = null) {
-  const clamped = Math.max(0, Math.min(100, pct));
-  const el = $(circleId);
-  const txt = $(txtId);
-  if (el) el.style.strokeDashoffset = String((GAUGE_CIRC * (1 - clamped / 100)).toFixed(2));
-  if (txt) txt.textContent = labelOverride !== null ? labelOverride : `${Math.round(clamped)}%`;
-}
+  const state = {
+    lang: 'auto',
+    persona: localStorage.getItem('majoris_persona') || 'core',
+    daemonUrl: localStorage.getItem('majoris_daemon_url') || ((location.hostname === '127.0.0.1' || location.hostname === 'localhost') ? location.origin : ''),
+    daemonToken: sessionStorage.getItem('majoris_daemon_token') || '',
+    daemonOnline: false,
+    llmConfig: {
+      openaiBase: savedLlmMeta.openaiBase || '',
+      model: savedLlmMeta.model || '',
+      openaiKey: sessionStorage.getItem('majoris_llm_key') || '',
+    },
+    voiceConfig: {
+      ...savedVoiceMeta,
+      apiKey: sessionStorage.getItem('majoris_tts_key') || '',
+    },
+    autoWarmVoice: localStorage.getItem('majoris_autowarm_voice') !== 'off',
+    sse: null,
+    deferredInstallPrompt: null,
+    traceLog: [],
+    sessions: safeJson(localStorage.getItem(SESSIONS_KEY), []),
+    activeSessionId: localStorage.getItem(ACTIVE_SESSION_KEY) || '',
+    workflows: BUILTIN_WORKFLOWS,
+    lastVisionDataUrl: '',
+    activeArtifact: null,
+    streamAbort: null,
+    lastLatencyMs: 0,
+    cpuPct: null,
+    ramPct: null,
+    audioBins: new Uint8Array(128),
+    audioLevel: 0,
+    lastHudSyncTs: 0,
+    lastTelPollTs: 0,
+  };
 
-function updateClockAndPerf() {
-  if (document.hidden) return;
-  const nowStr = new Date().toLocaleTimeString('en-GB', { hour12: false });
-  if ($('#hud-clock')) $('#hud-clock').textContent = nowStr;
-  const perf = core.getPerfStats();
-  setGauge('#gauge-fps', '#gauge-fps-txt', Math.min(100, (perf.fps / 60) * 100), String(perf.fps));
-  if ($('#m-fps')) $('#m-fps').textContent = String(perf.fps);
-  if ($('#tel-perf')) $('#tel-perf').textContent = `${perf.frameMs.toFixed(1)}ms`;
-  if (!state.daemonOnline) {
-    const heap = performance.memory ? Math.round((performance.memory.usedJSHeapSize / performance.memory.jsHeapSizeLimit) * 100) : Math.min(38, 12 + Math.round(brain.memory.length * 0.6));
-    const pseudoCpu = Math.min(95, Math.round(4 + core.energy * 26 + state.audioLevel * 35));
-    setGauge('#gauge-cpu', '#gauge-cpu-txt', pseudoCpu);
-    setGauge('#gauge-ram', '#gauge-ram-txt', heap);
-    if ($('#m-cpu')) $('#m-cpu').textContent = `${pseudoCpu}%`;
-    if ($('#m-ram')) $('#m-ram').textContent = `${heap}%`;
-    core.setHudData({ cpuPct: pseudoCpu, ramPct: heap, memNodes: brain.memory.length });
-  }
-}
-
-async function pollLiveTelemetry() {
-  if (!state.daemonOnline || document.hidden) return;
-  try {
-    const headers = state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {};
-    const res = await fetch(`${state.daemonUrl}/api/telemetry`, { headers, signal: AbortSignal.timeout(1500) });
-    if (!res.ok) return;
-    const d = await res.json();
-    const t = d.telemetry || {};
-    state.cpuPct = t.cpuPct ?? 0;
-    state.ramPct = t.memoryPct ?? 0;
-    setGauge('#gauge-cpu', '#gauge-cpu-txt', state.cpuPct);
-    setGauge('#gauge-ram', '#gauge-ram-txt', state.ramPct);
-    if ($('#m-cpu')) $('#m-cpu').textContent = `${state.cpuPct}%`;
-    if ($('#m-ram')) $('#m-ram').textContent = `${state.ramPct}%`;
-    if ($('#tel-host')) $('#tel-host').textContent = `${t.hostname} · ${t.cpuCores}C`;
-    if ($('#tel-tools')) $('#tel-tools').textContent = `${d.toolCount || 23} TOOLS`;
-    if ($('#tel-mem')) $('#tel-mem').textContent = `${d.memoryCount ?? 0} NODES`;
-    core.setHudData({ cpuPct: state.cpuPct, ramPct: state.ramPct, memNodes: d.memoryCount ?? 0 });
-  } catch { /* silent */ }
-}
-
-const scopeCanvas = $('#mini-scope');
-const scopeCtx = scopeCanvas ? scopeCanvas.getContext('2d') : null;
-let scopePhase = 0;
-function drawMiniScope() {
-  requestAnimationFrame(drawMiniScope);
-  if (!scopeCtx || document.hidden || core.paused) return;
-  const w = scopeCanvas.width, h = scopeCanvas.height;
-  scopeCtx.fillStyle = '#000c18';
-  scopeCtx.fillRect(0, 0, w, h);
-
-  // Faint center grid line
-  scopeCtx.strokeStyle = 'rgba(0, 229, 255, 0.14)';
-  scopeCtx.lineWidth = 1;
-  scopeCtx.beginPath();
-  scopeCtx.moveTo(0, h / 2);
-  scopeCtx.lineTo(w, h / 2);
-  scopeCtx.stroke();
-
-  scopePhase += 0.12 + state.audioLevel * 0.2;
-  const bins = state.audioBins;
-  scopeCtx.strokeStyle = state.audioLevel > 0.04 ? '#7df9ff' : '#00e5ff';
-  scopeCtx.lineWidth = 1.6;
-  scopeCtx.beginPath();
-  for (let x = 0; x < w; x += 3) {
-    let amp;
-    if (bins && state.audioLevel > 0.03) {
-      const idx = Math.floor((x / w) * Math.min(64, bins.length));
-      amp = (bins[idx] / 255) * (h * 0.44);
-    } else {
-      amp = Math.sin(x * 0.09 + scopePhase) * (3 + core.energy * 6) * Math.sin((x / w) * Math.PI);
+  const ensureSessionState = () => {
+    if (!Array.isArray(state.sessions) || state.sessions.length === 0) {
+      const id = `sess_${Date.now().toString(36)}`;
+      state.sessions = [{ id, title: 'Session 1', messages: [], createdAt: new Date().toISOString() }];
+      state.activeSessionId = id;
+      persistSessions();
+    } else if (!state.sessions.some((s) => s.id === state.activeSessionId)) {
+      state.activeSessionId = state.sessions[0].id;
     }
-    const y = h / 2 + amp * Math.sin(x * 0.18 - scopePhase * 0.8);
-    if (x === 0) scopeCtx.moveTo(x, y);
-    else scopeCtx.lineTo(x, y);
-  }
-  scopeCtx.stroke();
-}
-
-// ---------------------------------------------------------------------------
-// On-Device Local Neural Brain Loader (WebGPU Qwen 2.5 / WASM TextStreamer)
-// ---------------------------------------------------------------------------
-async function loadLocalNeuralBrain(modelId = '') {
-  try {
-    core.setMode('loading');
-    updateOrbStatus('loading');
-    $('#btn-load-brain').disabled = true;
-    $('#btn-quick-llm').textContent = 'Loading…';
-    pushTrace({ phase: 'llm', thought: `Initializing local neural LLM (${modelId || 'auto WebGPU/WASM'})…` });
-
-    await neuralLLM.load(modelId, {
-      onProgress: ({ progress, text }) => {
-        const pct = Math.round(progress * 100);
-        core.setLoadProgress(progress, pct < 100 ? `LOCAL AI ${pct}%` : '');
-        if ($('#brain-progress-fill')) $('#brain-progress-fill').style.inlineSize = `${pct}%`;
-        if ($('#brain-progress-text')) $('#brain-progress-text').textContent = text;
-        if ($('#btn-quick-llm')) $('#btn-quick-llm').textContent = pct < 100 ? `AI ${pct}%` : '✓ Qwen 2.5 Ready';
-      },
-    });
-
-    const shortName = neuralLLM.modelId.split('-').slice(0, 2).join(' ');
-    updateBrainBanner(`${shortName} (${neuralLLM.runtime.toUpperCase()})`);
-    $('#btn-quick-llm')?.classList.add('is-ready');
-    $('#btn-side-llm')?.classList.add('is-ready');
-    const pill = $('#daemon-pill');
-    if (!state.daemonOnline && pill) {
-      pill.className = 'status-pill status-pill--neural';
-      pill.textContent = `ON-DEVICE ${neuralLLM.runtime.toUpperCase()} · ${shortName}`;
-    }
-    core.pulseShockwave([0, 229, 255], 2);
-    setTimeout(() => { core.setLoadProgress(0, ''); core.setMode('idle'); updateOrbStatus('idle'); }, 800);
-    appendMessage('assistant',
-      state.lang === 'fr'
-        ? `**Cerveau Neural Local activé (${neuralLLM.modelId})** via \`${neuralLLM.runtime.toUpperCase()}\`.\n\nJe génère désormais mes réponses en streaming 100 % localement sur votre appareil.`
-        : `**On-Device Local Neural Brain active (${neuralLLM.modelId})** via \`${neuralLLM.runtime.toUpperCase()}\`.\n\nGenerating live streamed tokens 100% locally on your device.`,
-      { meta: neuralLLM.runtime.toUpperCase(), lang: state.lang === 'fr' ? 'fr' : 'en' }
-    );
-  } catch (err) {
-    core.setLoadProgress(0, '');
-    core.setMode('idle');
-    if ($('#btn-quick-llm')) $('#btn-quick-llm').textContent = '⚡ Load Local AI';
-    appendMessage('assistant', `Unable to load on-device model: ${err.message}. You can also connect local **Ollama** in *Install & Link*.`, { meta: 'LOCAL AI' });
-  } finally {
-    $('#btn-load-brain').disabled = false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Daemon Connection + Live SSE Stream
-// ---------------------------------------------------------------------------
-async function connectDaemon(baseUrl = state.daemonUrl) {
-  if (!baseUrl) {
-    const probeUrl = location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'http://127.0.0.1:7777' : '';
-    if (!probeUrl) { updateDaemonBadge(false); return false; }
-    baseUrl = probeUrl;
-  }
-  const clean = baseUrl.replace(/\/$/, '');
-  try {
-    const headers = state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {};
-    const res = await fetch(`${clean}/api/status`, { headers, signal: AbortSignal.timeout(2200) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const info = await res.json();
-    state.daemonUrl = clean;
-    state.daemonOnline = true;
-    localStorage.setItem('majoris_daemon_url', clean);
-    voice.setDaemonContext({ url: clean, token: state.daemonToken, online: true });
-    updateDaemonBadge(true, info);
-    openSse(clean);
-    await refreshDaemonPanels();
-    pushTrace({
-      phase: 'daemon',
-      thought: `Linked to Local OS Daemon (${info.telemetry?.hostname}) · ${info.toolNames?.length || 23} tools · MCP ready · LLM: ${info.llm?.provider}`,
-    });
-    return true;
-  } catch {
-    state.daemonOnline = false;
-    voice.setDaemonContext({ online: false });
-    updateDaemonBadge(false);
-    return false;
-  }
-}
-
-function openSse(baseUrl) {
-  if (state.sse) state.sse.close();
-  const qs = state.daemonToken ? `?token=${encodeURIComponent(state.daemonToken)}` : '';
-  const es = new EventSource(`${baseUrl}/api/events${qs}`);
-  es.onmessage = (e) => {
+  };
+  const getActiveSession = () => state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0];
+  const persistSessions = () => {
     try {
-      const evt = JSON.parse(e.data);
-      if (evt.phase) pushTrace(evt);
-      if (evt.type === 'mission.running') { core.setMode('mission'); core.pulseShockwave([46, 242, 165], 1); }
-      else if (evt.type === 'mission.completed' || evt.type === 'mission.updated') { refreshDaemonPanels(); setTimeout(() => core.setMode('idle'), 900); }
-    } catch { /* ignore */ }
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(state.sessions.slice(0, 30)));
+      localStorage.setItem(ACTIVE_SESSION_KEY, state.activeSessionId);
+    } catch { /* ignore quota */ }
   };
-  state.sse = es;
-}
+  ensureSessionState();
 
-function updateDaemonBadge(online, info = null) {
-  const pill = $('#daemon-pill');
-  pill.className = online ? 'status-pill status-pill--live' : 'status-pill';
-  pill.textContent = online
-    ? `DAEMON LIVE · ${info?.llm?.models?.[0] || 'CORE'}`
-    : 'STANDALONE LOCAL PWA';
-  if (info?.telemetry) {
-    if ($('#tel-host')) $('#tel-host').textContent = `${info.telemetry.hostname} · ${info.telemetry.cpuCores}C`;
-    setGauge('#gauge-cpu', '#gauge-cpu-txt', info.telemetry.cpuPct ?? 0);
-    setGauge('#gauge-ram', '#gauge-ram-txt', info.telemetry.memoryPct ?? 0);
-    core.setHudData({ cpuPct: info.telemetry.cpuPct ?? 0, ramPct: info.telemetry.memoryPct ?? 0 });
-  }
-  if (info?.toolNames && $('#tel-tools')) $('#tel-tools').textContent = `${info.toolNames.length} TOOLS`;
-  if (online && info?.llm?.provider === 'ollama') updateBrainBanner(`Ollama (${info.llm.models?.[0] || 'local'})`);
-  updateOrbStatus(core.mode);
-}
+  const core = new HolographicArcCore($('#arc-canvas'));
+  const neuralLLM = new NeuralEngine();
+  const brain = new LocalBrain();
 
-async function refreshDaemonPanels() {
-  if (!state.daemonOnline) {
-    renderMissionsPanel();
-    renderMemoryPanel();
-    renderWorkflowsPanel();
-    return;
-  }
-  const headers = state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {};
-  try {
-    const [mRes, memRes, graphRes, wfRes] = await Promise.all([
-      fetch(`${state.daemonUrl}/api/missions`, { headers }),
-      fetch(`${state.daemonUrl}/api/memory`, { headers }),
-      fetch(`${state.daemonUrl}/api/memory/graph`, { headers }),
-      fetch(`${state.daemonUrl}/api/workflows`, { headers }),
-    ]);
-    if (mRes.ok) renderMissionsPanel((await mRes.json()).missions);
-    if (memRes.ok) {
-      const items = (await memRes.json()).items;
-      const graph = graphRes.ok ? await graphRes.json() : null;
-      renderMemoryPanel(items, graph);
+  const voice = new VoiceEngine({
+    daemonUrl: state.daemonOnline ? state.daemonUrl : '',
+    getDaemonHeaders: () => daemonHeaders(),
+    onTranscript: ({ text, final, command }) => {
+      if (command) return; // handled by onCommand
+      const inp = $('#cmd-input');
+      inp.value = text;
+      autoGrowInput(inp);
+      if (final && text.trim()) submitCommand(text);
+    },
+    onCommand: (cmd) => {
+      if (!cmd) return;
+      if (cmd.action === 'clear_chat') clearCurrentSession();
+      else if (cmd.action === 'open_drawer' && cmd.params?.drawer) toggleDrawer(cmd.params.drawer, true);
+      else if (cmd.action === 'transpose') openTransposeModal();
+      else if (cmd.action === 'capture_camera' || cmd.action === 'capture_screen') triggerVisionCapture();
+      else if (cmd.action === 'set_lang' && cmd.params?.lang) setLangMode(cmd.params.lang);
+      else if (cmd.action === 'mute') updateMuteUi(true);
+      else if (cmd.action === 'unmute') updateMuteUi(false);
+    },
+    onStateChange: (mode) => {
+      core.setMode(mode);
+      updateOrbStatus(mode);
+      const micBtn = $('#btn-mic');
+      if (micBtn) {
+        micBtn.setAttribute('aria-pressed', String(voice.listening));
+        micBtn.classList.toggle('is-live', voice.listening);
+      }
+    },
+    onAudioLevel: (bins, level) => {
+      if (bins) state.audioBins = bins;
+      state.audioLevel = level || 0;
+    },
+    onAudioBlocked: () => {
+      const b = $('#audio-blocked-banner');
+      if (b) b.hidden = false;
+    },
+    onTrace: (evt) => pushTrace(evt),
+    onVoiceBackend: (label) => {
+      const clean = String(label || 'OS Natural').slice(0, 22);
+      if ($('#tel-voice')) $('#tel-voice').textContent = clean.toUpperCase();
+      if ($('#m-voice')) $('#m-voice').textContent = clean.slice(0, 10).toUpperCase();
+      if ($('#banner-voice')) $('#banner-voice').textContent = clean;
+      core.setHudData({ voice: clean.toUpperCase() });
+      populateVoiceSelect();
+    },
+    onNeuralProgress: ({ progress, text, error }) => {
+      const pct = Math.round((progress || 0) * 100);
+      core.setLoadProgress(progress || 0, pct < 100 ? `NEURAL VOICE ${pct}%` : '');
+      if ($('#voice-progress-fill')) $('#voice-progress-fill').style.inlineSize = `${pct}%`;
+      if ($('#voice-progress-text')) $('#voice-progress-text').textContent = text || '';
+      if (progress >= 1) {
+        setTimeout(() => core.setLoadProgress(0, ''), 900);
+        $('#btn-quick-voice')?.classList.add('is-ready');
+        $('#btn-side-voice')?.classList.add('is-ready');
+      }
+      if (error) pushTrace({ phase: 'error', thought: error });
+    },
+  });
+  voice.setConfig(state.voiceConfig);
+
+  // Unlock Web Audio on first user gesture
+  const unlockOnce = () => {
+    voice.unlockAudio();
+    const b = $('#audio-blocked-banner');
+    if (b && !voice.audioBlocked) b.hidden = true;
+  };
+  document.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+  document.addEventListener('keydown', unlockOnce, { once: true, passive: true });
+
+  // Unified rAF loop: audio provider + mini oscilloscope + throttled FPS/perf HUD sync
+  core.setAudioProvider(() => {
+    const bins = voice.getFrequencyData(state.audioBins);
+    const lvl = voice.getAudioLevel();
+    state.audioLevel = lvl;
+    return { bins, level: lvl };
+  });
+
+  const scopeCanvas = $('#mini-scope');
+  const scopeCtx = scopeCanvas?.getContext?.('2d', { willReadFrequently: true });
+  const scopeTdBuf = new Uint8Array(64);
+  const gaugeFpsTxt = $('#gauge-fps-txt');
+  const mFps = $('#m-fps');
+  const gaugeFps = $('#gauge-fps');
+  const telPerf = $('#tel-perf');
+  const hudClock = $('#hud-clock');
+  let lastScopeTs = 0;
+  let scopeDrawnFlat = false;
+
+  core.setFrameCallback(({ now, fps, frameMs }) => {
+    if (scopeCtx && scopeCanvas) {
+      const hasAudio = state.audioLevel > 0.01;
+      if ((hasAudio && now - lastScopeTs >= 80) || (!hasAudio && !scopeDrawnFlat)) {
+        lastScopeTs = now;
+        scopeDrawnFlat = !hasAudio;
+        const w = scopeCanvas.width;
+        const h = scopeCanvas.height;
+        scopeCtx.fillStyle = '#000c18';
+        scopeCtx.fillRect(0, 0, w, h);
+        scopeCtx.strokeStyle = '#00e5ff';
+        scopeCtx.lineWidth = 1.4;
+        scopeCtx.beginPath();
+        const td = hasAudio && voice.getTimeDomainData ? voice.getTimeDomainData(scopeTdBuf) : null;
+        const mid = h * 0.5;
+        if (td && td.length) {
+          for (let i = 0; i < td.length; i++) {
+            const x = (i / (td.length - 1)) * w;
+            const v = ((td[i] - 128) / 128) * (h * 0.42);
+            if (i === 0) scopeCtx.moveTo(x, mid + v);
+            else scopeCtx.lineTo(x, mid + v);
+          }
+        } else {
+          scopeCtx.moveTo(0, mid);
+          scopeCtx.lineTo(w, mid);
+        }
+        scopeCtx.stroke();
+      }
     }
-    if (wfRes.ok) {
-      state.workflows = (await wfRes.json()).workflows || BUILTIN_WORKFLOWS;
-      renderWorkflowsPanel();
+    if (now - state.lastHudSyncTs > 450) {
+      state.lastHudSyncTs = now;
+      if (gaugeFpsTxt) gaugeFpsTxt.textContent = String(fps);
+      if (mFps) mFps.textContent = String(fps);
+      if (gaugeFps) {
+        const ratio = Math.max(0, Math.min(1, fps / 60));
+        gaugeFps.style.strokeDashoffset = String(GAUGE_CIRC * (1 - ratio));
+      }
+      if (telPerf) telPerf.textContent = `${frameMs.toFixed(1)}ms`;
+      if (hudClock) hudClock.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
     }
-  } catch { /* keep cached */ }
-}
+  });
 
-// ---------------------------------------------------------------------------
-// Command Execution — Real NDJSON Stream + Live Speech Queue + Stop Button
-// ---------------------------------------------------------------------------
-async function submitCommand(rawText, { imageDataUrl = '' } = {}) {
-  const text = String(rawText || '').trim();
-  if (!text) return;
-  $('#cmd-input').value = '';
-  appendMessage('user', text, { meta: state.persona.toUpperCase() });
+  // Spatial X-Ray Stage (zero uninvited demo artifacts on boot!)
+  function setActiveArtifact(item) {
+    state.activeArtifact = item || null;
+    brain.setActiveArtifact?.(item || null);
+    const chip = $('#active-artifact-chip');
+    const lbl = $('#active-artifact-label');
+    if (chip && lbl) {
+      if (item?.title) {
+        lbl.textContent = `${String(item.kind || 'artifact').toUpperCase()} · ${item.title}`;
+        chip.hidden = false;
+      } else {
+        chip.hidden = true;
+      }
+    }
+  }
 
-  const tStart = performance.now();
-  const aiBubble = appendMessage('assistant', 'Analyzing…', { meta: 'COMPUTING', streaming: true });
-  const stopBtn = $('#btn-stop-gen');
-  if (stopBtn) stopBtn.hidden = false;
-  if ($('#dialogue-metrics')) $('#dialogue-metrics').textContent = 'STREAMING…';
+  const stage = new SpatialHud({
+    stageEl: $('#spatial-stage'),
+    arcCore: core,
+    onFocus: (item) => setActiveArtifact(item),
+    onClose: (closedItem) => {
+      if (
+        !closedItem ||
+        !state.activeArtifact ||
+        closedItem === state.activeArtifact ||
+        (closedItem.id && closedItem.id === state.activeArtifact.id) ||
+        (closedItem.title && closedItem.title === state.activeArtifact.title)
+      ) {
+        setActiveArtifact(null);
+      }
+    },
+    onTetherUpdate: (tether) => core.setTether(tether),
+    onFrameCapture: (dataUrl, item) => {
+      state.lastVisionDataUrl = dataUrl;
+      pushTrace({ phase: 'transpose', tool: 'vision.frame', thought: `Captured frame from "${item?.title || 'video'}"` });
+    },
+    onQuery: (item) => {
+      setActiveArtifact(item);
+      if (item?.dataUrl) state.lastVisionDataUrl = item.dataUrl;
+      const inp = $('#cmd-input');
+      inp.value = state.lang === 'fr'
+        ? `Résume et analyse « ${item.title} »`
+        : `Summarize and analyze "${item.title}"`;
+      autoGrowInput(inp);
+      inp.focus();
+    },
+  });
 
-  state.streamAbort?.abort();
-  const abortCtrl = new AbortController();
-  state.streamAbort = abortCtrl;
+  function daemonHeaders(extra = {}) {
+    return {
+      'Content-Type': 'application/json',
+      ...(state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {}),
+      ...extra,
+    };
+  }
 
-  core.setMode('thinking');
-  core.pulseShockwave([0, 229, 255], 1);
-  voice.playSfx('tap');
-  updateOrbStatus('thinking');
+  function autoGrowInput(el) {
+    if (!el) return;
+    el.style.blockSize = 'auto';
+    el.style.blockSize = `${Math.min(112, Math.max(28, el.scrollHeight))}px`;
+  }
 
-  const guessLang = state.lang === 'auto' ? (/[éèêëàâùûçœ]|\b(bonjour|salut|météo|explique|résume|qui|comment)\b/i.test(text) ? 'fr' : 'en') : state.lang;
-  const attachedVision = imageDataUrl || (/(screen|image|frame|camera|photo|what do you see|vois|capture|écran)/i.test(text) ? state.lastVisionDataUrl : '');
+  function updateMixedContentBanner() {
+    const banner = $('#mixed-content-banner');
+    if (!banner) return;
+    const isHttps = location.protocol === 'https:';
+    const isHttpLan = /^http:\/\/(?!(?:127\.0\.0\.1|localhost)\b)/i.test(state.daemonUrl || '');
+    banner.hidden = !(isHttps && isHttpLan);
+  }
 
-  try {
-    let result = null;
-    const needsLocalOsTool = /^(?:py|python|js|node|run|exec|shell|\$|workflow:|git\s+|grep|list files|read\s+|note:|remember|rappelle)/i.test(text)
-      || /(telemetry|télémétrie|processus|processes|every\s+\d|toutes les\s+\d)/i.test(text);
-    const isBrowserInstantUtil = /\b(uuid|guid|sha-?256|base64|password|mot de passe|time|clock|heure|convert(?:is)?)\b/i.test(text)
-      && !needsLocalOsTool;
+  function updateOrbStatus(mode) {
+    const map = {
+      idle: 'CORE STANDBY',
+      listening: 'VOICE LISTENING',
+      thinking: 'NEURAL COMPUTE',
+      tool_exec: 'TOOL EXECUTION',
+      speaking: 'VOICE OUTPUT',
+      transposing: 'TRANSPOSING',
+      loading: 'LOADING WEIGHTS',
+      alert: 'ALERT ACTIVE',
+    };
+    if ($('#core-status')) $('#core-status').textContent = map[mode] || 'CORE ACTIVE';
+  }
 
-    if (state.daemonOnline && (!neuralLLM.isReady || needsLocalOsTool) && !isBrowserInstantUtil) {
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {}),
-      };
-      const res = await fetch(`${state.daemonUrl}/api/agent/stream`, {
-        method: 'POST',
-        headers,
-        signal: abortCtrl.signal,
-        body: JSON.stringify({
-          prompt: text,
+  function updateMuteUi(muted) {
+    voice.muted = muted;
+    const btn = $('#btn-mute');
+    if (btn) btn.setAttribute('aria-pressed', String(!muted));
+  }
+
+  function setLangMode(mode) {
+    const m = mode === 'fr' || mode === 'en' ? mode : 'auto';
+    state.lang = m;
+    voice.langMode = m;
+    $$('.lang-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === m)));
+  }
+
+  function updateTelemetryUi(tel = null) {
+    if (state.daemonOnline && tel) {
+      state.cpuPct = typeof tel.cpuPct === 'number' ? Math.round(tel.cpuPct) : null;
+      state.ramPct = typeof tel.memoryPct === 'number' ? Math.round(tel.memoryPct) : null;
+      if ($('#gauge-cpu-txt')) $('#gauge-cpu-txt').textContent = state.cpuPct === null ? '--' : `${state.cpuPct}%`;
+      if ($('#gauge-ram-txt')) $('#gauge-ram-txt').textContent = state.ramPct === null ? '--' : `${state.ramPct}%`;
+      if ($('#m-cpu')) $('#m-cpu').textContent = state.cpuPct === null ? '--' : `${state.cpuPct}%`;
+      if ($('#m-ram')) $('#m-ram').textContent = state.ramPct === null ? '--' : `${state.ramPct}%`;
+      if ($('#gauge-cpu')) $('#gauge-cpu').style.strokeDashoffset = String(GAUGE_CIRC * (1 - (state.cpuPct || 0) / 100));
+      if ($('#gauge-ram')) $('#gauge-ram').style.strokeDashoffset = String(GAUGE_CIRC * (1 - (state.ramPct || 0) / 100));
+      if ($('#tel-host')) $('#tel-host').textContent = String(tel.host || tel.hostname || 'LOCAL HOST').toUpperCase();
+      if ($('#tel-mcp')) $('#tel-mcp').textContent = '/api/mcp';
+      core.setHudData({ cpuPct: state.cpuPct, ramPct: state.ramPct });
+    } else {
+      // Honest standalone mode: ZERO fake CPU/RAM or fake MCP live claims!
+      state.cpuPct = null;
+      state.ramPct = null;
+      if ($('#gauge-cpu-txt')) $('#gauge-cpu-txt').textContent = '--';
+      if ($('#gauge-ram-txt')) $('#gauge-ram-txt').textContent = '--';
+      if ($('#m-cpu')) $('#m-cpu').textContent = '--';
+      if ($('#m-ram')) $('#m-ram').textContent = '--';
+      if ($('#gauge-cpu')) $('#gauge-cpu').style.strokeDashoffset = String(GAUGE_CIRC);
+      if ($('#gauge-ram')) $('#gauge-ram').style.strokeDashoffset = String(GAUGE_CIRC);
+      const cores = navigator.hardwareConcurrency ? `PWA (${navigator.hardwareConcurrency}T)` : 'BROWSER PWA';
+      if ($('#tel-host')) $('#tel-host').textContent = cores;
+      if ($('#tel-mcp')) $('#tel-mcp').textContent = 'DAEMON OFF';
+      if ($('#tel-tools')) $('#tel-tools').textContent = 'STANDALONE';
+      core.setHudData({ cpuPct: null, ramPct: null });
+    }
+  }
+
+  function renderSessionSelect() {
+    const sel = $('#session-select');
+    if (!sel) return;
+    sel.innerHTML = '';
+    for (const s of state.sessions) {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.title || 'Session';
+      opt.selected = s.id === state.activeSessionId;
+      sel.append(opt);
+    }
+  }
+
+  function renderActiveSession() {
+    renderSessionSelect();
+    const host = $('#chat-stream');
+    if (!host) return;
+    host.innerHTML = '';
+    const sess = getActiveSession();
+    if (!sess.messages.length) {
+      appendMessage('assistant',
+        'Hello. I am **MAJORIS 2.0**, your local-first autonomous spatial intelligence OS.\n\nAsk any question in English or French, drop **your own videos, PDFs, CSVs, images, or URLs** onto the central core, or link your local daemon for 30+ OS tools and MCP.',
+        { meta: 'READY', persist: false }
+      );
+      return;
+    }
+    for (const m of sess.messages) {
+      renderMessageCard(m, { scroll: false });
+    }
+    host.scrollTop = host.scrollHeight;
+  }
+
+  function clearCurrentSession() {
+    const sess = getActiveSession();
+    sess.messages = [];
+    sess.title = 'Session';
+    persistSessions();
+    renderActiveSession();
+  }
+
+  function smartScrollBottom() {
+    const host = $('#chat-stream');
+    if (!host) return;
+    const dist = host.scrollHeight - host.scrollTop - host.clientHeight;
+    if (dist < 140) host.scrollTop = host.scrollHeight;
+  }
+
+  function renderMessageCard(entry, { streaming = false, scroll = true } = {}) {
+    const host = $('#chat-stream');
+    if (!host) return null;
+    const card = document.createElement('article');
+    card.className = `msg msg--${entry.role === 'user' ? 'user' : 'ai'}${streaming ? ' msg--streaming' : ''}`;
+    card.dataset.msgId = entry.id || '';
+    const ts = new Date(entry.at || Date.now()).toLocaleTimeString('en-GB', { hour12: false });
+
+    card.innerHTML = `
+      <div class="msg__head">
+        <span>${entry.role === 'user' ? 'YOU' : 'MAJORIS 2.0'}${entry.meta ? ` · ${escapeHtml(entry.meta)}` : ''}</span>
+        <div class="msg__head-btns">
+          <span>${ts}</span>
+          ${entry.role === 'user'
+            ? '<button type="button" class="msg__mini msg-edit">Edit</button><button type="button" class="msg__mini msg-del">Del</button>'
+            : '<button type="button" class="msg__mini msg-speak">Speak</button><button type="button" class="msg__mini msg-regen">Regen</button><button type="button" class="msg__mini msg-copy">Copy</button><button type="button" class="msg__mini msg-del">Del</button>'}
+        </div>
+      </div>
+      <div class="msg__body">${renderMarkdown(entry.text)}</div>
+    `;
+
+    const bindCopyCodeButtons = () => {
+      card.querySelectorAll('.code-copy-btn').forEach((btn) => {
+        if (btn.dataset.bound) return;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', async () => {
+          const codeEl = btn.closest('.code-block')?.querySelector('code');
+          try { await navigator.clipboard.writeText(codeEl?.textContent || ''); } catch { /* ignore */ }
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+        });
+      });
+    };
+    bindCopyCodeButtons();
+
+    card.querySelector('.msg-speak')?.addEventListener('click', () => {
+      voice.unlockAudio();
+      voice.speak(entry.text, entry.lang || detectLang(entry.text));
+    });
+    card.querySelector('.msg-copy')?.addEventListener('click', async (ev) => {
+      try { await navigator.clipboard.writeText(entry.text); } catch { /* ignore */ }
+      ev.currentTarget.textContent = 'Copied';
+      setTimeout(() => { ev.currentTarget.textContent = 'Copy'; }, 1200);
+    });
+    card.querySelector('.msg-edit')?.addEventListener('click', () => {
+      const inp = $('#cmd-input');
+      inp.value = entry.text;
+      autoGrowInput(inp);
+      inp.focus();
+    });
+    card.querySelector('.msg-regen')?.addEventListener('click', () => {
+      const sess = getActiveSession();
+      const idx = sess.messages.findIndex((m) => m.id === entry.id);
+      const prevUser = idx > 0 ? [...sess.messages.slice(0, idx)].reverse().find((m) => m.role === 'user') : null;
+      if (prevUser?.text) submitCommand(prevUser.text);
+    });
+    card.querySelector('.msg-del')?.addEventListener('click', () => {
+      const sess = getActiveSession();
+      sess.messages = sess.messages.filter((m) => m.id !== entry.id);
+      persistSessions();
+      card.remove();
+    });
+
+    if (Array.isArray(entry.trace) && entry.trace.length) {
+      const details = document.createElement('details');
+      details.className = 'msg-trace-details';
+      details.innerHTML = `<summary>Execution Trace (${entry.trace.length} events)</summary><pre>${escapeHtml(entry.trace.map((t) => `[${t.phase || t.kind}] ${t.title || t.tool || ''} ${t.detail || t.thought || ''}`).join('\n'))}</pre>`;
+      card.append(details);
+    }
+
+    host.append(card);
+    if (scroll) smartScrollBottom();
+
+    return {
+      el: card,
+      update(newText, newMeta = '') {
+        entry.text = newText;
+        if (newMeta) {
+          entry.meta = newMeta;
+          const headSpan = card.querySelector('.msg__head span:first-child');
+          if (headSpan) headSpan.textContent = `MAJORIS 2.0 · ${newMeta}`;
+        }
+        card.querySelector('.msg__body').innerHTML = renderMarkdown(newText);
+        bindCopyCodeButtons();
+        smartScrollBottom();
+      },
+      finish(finalText, finalMeta = '', finalLang = 'en', trace = []) {
+        entry.text = finalText;
+        entry.lang = finalLang;
+        if (trace?.length) {
+          entry.trace = trace.slice(0, 40);
+          const details = document.createElement('details');
+          details.className = 'msg-trace-details';
+          details.innerHTML = `<summary>Execution Trace (${entry.trace.length} events)</summary><pre>${escapeHtml(entry.trace.map((t) => `[${t.phase || t.kind}] ${t.title || t.tool || ''} ${t.detail || t.thought || ''}`).join('\n'))}</pre>`;
+          card.append(details);
+        }
+        card.classList.remove('msg--streaming');
+        this.update(finalText, finalMeta);
+        persistSessions();
+      },
+    };
+  }
+
+  function appendMessage(role, text, { meta = '', lang = 'en', streaming = false, persist = true } = {}) {
+    const entry = {
+      id: `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      role,
+      text,
+      meta,
+      lang,
+      at: new Date().toISOString(),
+    };
+    if (persist) {
+      const sess = getActiveSession();
+      sess.messages.push(entry);
+      if (sess.messages.length === 1 && role === 'user') {
+        sess.title = text.replace(/\s+/g, ' ').trim().slice(0, 36) || sess.title;
+        renderSessionSelect();
+      }
+      if (sess.messages.length > 160) sess.messages.shift();
+      persistSessions();
+    }
+    return renderMessageCard(entry, { streaming, scroll: true });
+  }
+
+  function pushTrace(evt) {
+    const item = {
+      id: evt.id || `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      ts: evt.ts || evt.timestamp || new Date().toISOString(),
+      phase: evt.phase || evt.kind || 'info',
+      tool: evt.tool || '',
+      title: evt.title || evt.phase || evt.kind || 'event',
+      detail: evt.detail || evt.thought || evt.error || '',
+      args: evt.args || null,
+      output: evt.output || null,
+      durationMs: evt.durationMs ?? null,
+    };
+    state.traceLog.unshift(item);
+    if (state.traceLog.length > 80) state.traceLog.pop();
+
+    const live = $('#hud-trace-live');
+    if (live) {
+      const row = document.createElement('div');
+      row.className = `ht-row ht-row--${String(item.phase).replace(/[^a-z-]/gi, '-')}`;
+      row.dataset.traceId = item.id;
+      row.innerHTML = `<strong>${escapeHtml(item.phase)}</strong>${escapeHtml(item.tool ? `${item.tool} · ` : '')}${escapeHtml(item.detail || item.title)}`;
+      live.prepend(row);
+      while (live.children.length > 24) live.lastChild?.remove();
+    }
+
+    const drawer = $('#glassbox-stream');
+    if (drawer) {
+      const d = document.createElement('details');
+      d.className = `gb-row gb-row--${String(item.phase).replace(/[^a-z-]/gi, '-')}`;
+      d.dataset.traceId = item.id;
+      const tStr = new Date(item.ts).toLocaleTimeString('en-GB', { hour12: false });
+      const detailPayload = item.output || item.args
+        ? JSON.stringify({ args: item.args, output: item.output, durationMs: item.durationMs }, null, 2).slice(0, 1800)
+        : (item.detail || item.title);
+      d.innerHTML = `<summary><span class="gb-time">${tStr}</span><span class="gb-phase">${escapeHtml(item.phase)}</span><span class="gb-msg">${escapeHtml(item.title)}${item.tool ? ` (${escapeHtml(item.tool)})` : ''}</span></summary><pre class="gb-detail" data-trace-detail="1">${escapeHtml(detailPayload)}</pre>`;
+      drawer.prepend(d);
+      while (drawer.children.length > 60) drawer.lastChild?.remove();
+    }
+  }
+
+  function renderApprovalCard(approval) {
+    const host = $('#glassbox-approvals');
+    if (!host || !approval?.id) return;
+    const card = document.createElement('div');
+    card.className = 'gb-approval-card';
+    card.dataset.approvalId = approval.id;
+    card.innerHTML = `
+      <strong>APPROVAL REQUIRED · ${escapeHtml(approval.toolName)}</strong>
+      <span>${escapeHtml(approval.reason || approval.preview || '')}</span>
+      <div class="msn-actions">
+        <button type="button" class="mini-btn mini-btn--primary" data-dec="allow_once">Allow Once</button>
+        <button type="button" class="mini-btn" data-dec="allow_session">Allow Session</button>
+        <button type="button" class="mini-btn mini-btn--danger" data-dec="deny">Deny</button>
+      </div>
+    `;
+    card.querySelectorAll('button[data-dec]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const decision = btn.dataset.dec;
+        try {
+          await fetch(`${state.daemonUrl}/api/approvals/${encodeURIComponent(approval.id)}/decide`, {
+            method: 'POST',
+            headers: daemonHeaders(),
+            body: JSON.stringify({ decision }),
+          });
+          card.remove();
+        } catch { /* ignore */ }
+      });
+    });
+    host.prepend(card);
+    toggleDrawer('glassbox', true);
+  }
+
+  async function submitCommand(rawText) {
+    const prompt = String(rawText || '').trim();
+    if (!prompt) return;
+    voice.unlockAudio();
+
+    const inp = $('#cmd-input');
+    inp.value = '';
+    autoGrowInput(inp);
+
+    const detectedLang = state.lang === 'auto' ? detectLang(prompt) : state.lang;
+    appendMessage('user', prompt, { lang: detectedLang });
+    const aiCard = appendMessage('assistant', '', { meta: 'COMPUTING', lang: detectedLang, streaming: true });
+    const stopBtn = $('#btn-stop-gen');
+    if (stopBtn) stopBtn.hidden = false;
+
+    state.streamAbort?.abort();
+    const ac = new AbortController();
+    state.streamAbort = ac;
+    core.setMode('thinking');
+    voice.beginStreamSpeech(detectedLang);
+
+    const tStart = performance.now();
+    const runTrace = [];
+    const sessHistory = getActiveSession().messages
+      .slice(-14, -1)
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({ role: m.role, content: m.content }));
+    const wireArtifact = state.activeArtifact ? compactArtifactForContext(state.activeArtifact) : null;
+
+    try {
+      if (state.daemonOnline && state.daemonUrl) {
+        const res = await fetch(`${state.daemonUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: daemonHeaders(),
+          body: JSON.stringify({
+            prompt,
+            lang: state.lang,
+            persona: state.persona,
+            sessionId: state.activeSessionId,
+            history: sessHistory,
+            activeArtifact: wireArtifact,
+            imageDataUrl: state.lastVisionDataUrl || '',
+            llmConfig: state.llmConfig,
+          }),
+          signal: ac.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`Daemon HTTP ${res.status}`);
+
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        let full = '';
+        let finalDone = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            let frame;
+            try { frame = JSON.parse(line); } catch { continue; }
+            if (frame.type === 'trace' && frame.event) {
+              runTrace.push(frame.event);
+              pushTrace(frame.event);
+              if (frame.event.kind === 'tool.call') core.setMode('tool_exec');
+            } else if (frame.type === 'approval' && frame.approval) {
+              renderApprovalCard(frame.approval);
+            } else if (frame.type === 'token') {
+              const delta = frame.delta || '';
+              full = frame.full ?? (full + delta);
+              aiCard.update(full, frame.tokPerSec ? `${frame.tokPerSec} TOK/S` : 'STREAMING');
+              if (delta) voice.pushStreamDelta(delta);
+            } else if (frame.type === 'metrics') {
+              if ($('#dialogue-metrics')) $('#dialogue-metrics').textContent = `${frame.tokPerSec || 0} T/S`;
+            } else if (frame.type === 'done') {
+              finalDone = frame;
+              if (Array.isArray(frame.artifacts)) {
+                for (const art of frame.artifacts) stage.spawn(art);
+              }
+            } else if (frame.type === 'error') {
+              throw new Error(frame.message || frame.error || 'Daemon stream error');
+            }
+          }
+        }
+        const reply = finalDone?.reply || full || 'Completed.';
+        const ms = Math.round(performance.now() - tStart);
+        state.lastLatencyMs = ms;
+        core.setHudData({ latencyMs: ms });
+        aiCard.finish(reply, `${finalDone?.provider || 'DAEMON'} · ${ms}ms`, finalDone?.lang || detectedLang, runTrace);
+        voice.endStreamSpeech(finalDone?.lang || detectedLang);
+      } else {
+        // Standalone LocalBrain + optional Browser WebGPU/WASM LLM or BYOK
+        const res = await brain.run(prompt, {
           lang: state.lang,
           persona: state.persona,
-          imageDataUrl: attachedVision,
-          activeArtifact: compactArtifactForWire(state.activeArtifact),
-          llmConfig: state.llmConfig,
-        }),
-      });
-      if (!res.ok || !res.body) throw new Error(`Daemon HTTP ${res.status}`);
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      let fullStreamed = '';
-      let streamStartedSpeech = false;
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          let frame;
-          try { frame = JSON.parse(line); } catch { continue; }
-          if (frame.type === 'trace' && frame.event?.phase) {
-            pushTrace(frame.event);
-          } else if (frame.type === 'token' && frame.delta) {
-            fullStreamed += frame.delta;
-            aiBubble.update(fullStreamed, 'STREAMING');
-            if (!voice.muted) {
-              if (!streamStartedSpeech) {
-                voice.beginStreamSpeech(guessLang);
-                streamStartedSpeech = true;
-              }
-              voice.pushStreamDelta(frame.delta);
-            }
-          } else if (frame.type === 'done') {
-            result = frame.result;
-          } else if (frame.type === 'error') {
-            throw new Error(frame.error);
-          }
-        }
+          history: sessHistory,
+          activeArtifact: state.activeArtifact,
+          imageDataUrl: state.lastVisionDataUrl || '',
+          byokConfig: state.llmConfig,
+          neuralEngine: neuralLLM.isReady ? neuralLLM : null,
+          signal: ac.signal,
+          onTrace: (evt) => { runTrace.push(evt); pushTrace(evt); },
+          onToken: (delta, full) => {
+            aiCard.update(full, 'STREAMING');
+            if (delta) voice.pushStreamDelta(delta);
+          },
+        });
+        const ms = Math.round(performance.now() - tStart);
+        state.lastLatencyMs = ms;
+        core.setHudData({ latencyMs: ms });
+        aiCard.finish(res.reply || '', `${res.backend || 'LOCAL'} · ${ms}ms`, res.lang || detectedLang, runTrace);
+        voice.endStreamSpeech(res.lang || detectedLang);
+        renderMemoryPanel();
       }
-      if (streamStartedSpeech) voice.endStreamSpeech(result?.lang || guessLang);
-
-      if (result) {
-        for (const tr of result.toolResults || []) {
-          if (!tr.ok || !tr.output) continue;
-          if (tr.tool === 'media.transpose') {
-            stage.spawnProjection(tr.output, { xrayOpen: true });
-            core.pulseShockwave([0, 229, 255], 2);
-            voice.playSfx('transpose');
-          } else if (tr.tool === 'code.run') {
-            stage.spawnProjection({
-              kind: 'code',
-              title: `${tr.output.language.toUpperCase()} Sandbox (${tr.output.durationMs}ms · exit ${tr.output.exitCode})`,
-              excerpt: `CODE:\n${tr.output.code}\n\nSTDOUT:\n${tr.output.stdout || '(empty)'}${tr.output.stderr ? `\n\nSTDERR:\n${tr.output.stderr}` : ''}`,
-              keywords: [{ word: tr.output.language, count: 1 }, { word: `exit:${tr.output.exitCode}`, count: 1 }],
-            }, { xrayOpen: true });
-          }
-        }
-        await refreshDaemonPanels();
+      state.lastVisionDataUrl = '';
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        aiCard.finish((aiCard.el.querySelector('.msg__body')?.textContent || '') + '\n\n*(Stopped)*', 'ABORTED', detectedLang);
+      } else {
+        core.setMode('alert');
+        aiCard.finish(`Error: ${err?.message || err}`, 'ERROR', detectedLang);
+        pushTrace({ phase: 'error', thought: err?.message || String(err) });
       }
-    } else {
-      let streamStartedSpeech = false;
-      result = await brain.run(text, {
-        langPref: state.lang,
-        persona: state.persona,
-        imageDataUrl: attachedVision,
-        llmConfig: state.llmConfig,
-        neuralLLM,
-        onTrace: pushTrace,
-        onToken: (delta, full, tokPerSec) => {
-          aiBubble.update(full, neuralLLM.isReady ? `${neuralLLM.runtime.toUpperCase()} · ${tokPerSec || 0} TOK/S` : 'LIVE SYNTHESIS');
-          if ($('#dialogue-metrics') && tokPerSec) $('#dialogue-metrics').textContent = `${tokPerSec} TOK/S`;
-          if (!voice.muted && delta) {
-            if (!streamStartedSpeech) {
-              voice.beginStreamSpeech(guessLang);
-              streamStartedSpeech = true;
-            }
-            voice.pushStreamDelta(delta);
-          }
-        },
-        onTransposeResult: (item) => {
-          stage.spawnProjection(item, { xrayOpen: true });
-          core.pulseShockwave([0, 229, 255], 2);
-          voice.playSfx('transpose');
-        },
+      voice.stopSpeaking();
+    } finally {
+      if (stopBtn) stopBtn.hidden = true;
+      state.streamAbort = null;
+      if (core.mode !== 'speaking' && core.mode !== 'listening') {
+        setTimeout(() => core.setMode('idle'), 500);
+      }
+    }
+  }
+
+  async function probeDaemon() {
+    updateMixedContentBanner();
+    const pill = $('#daemon-pill');
+    if (!state.daemonUrl) {
+      state.daemonOnline = false;
+      if (pill) { pill.textContent = 'LOCAL PWA'; pill.classList.remove('status-pill--live'); }
+      voice.setDaemonContext({ url: '', token: '', online: false });
+      updateTelemetryUi(null);
+      return false;
+    }
+    try {
+      const res = await fetch(`${state.daemonUrl}/api/status`, {
+        headers: daemonHeaders(),
+        signal: AbortSignal.timeout(2500),
       });
-      if (streamStartedSpeech) voice.endStreamSpeech(result?.lang || guessLang);
-      renderMissionsPanel();
-      renderMemoryPanel();
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d = await res.json();
+      state.daemonOnline = true;
+      if (pill) { pill.textContent = 'DAEMON ONLINE'; pill.classList.add('status-pill--live'); }
+      if ($('#tel-tools')) $('#tel-tools').textContent = `${(d.toolNames || []).length} TOOLS`;
+      if ($('#tel-mem')) $('#tel-mem').textContent = `${d.memoryCount || 0} NODES`;
+      if ($('#tel-brain')) $('#tel-brain').textContent = String(d.llm?.provider || 'CORE').toUpperCase();
+      if ($('#banner-brain')) $('#banner-brain').textContent = d.llm?.provider || 'Daemon';
+      voice.setDaemonContext({ url: state.daemonUrl, token: state.daemonToken, online: true });
+      updateTelemetryUi(d.telemetry);
+      core.setHudData({ memNodes: d.memoryCount || 0, brain: String(d.llm?.provider || 'DAEMON').toUpperCase() });
+      connectSse();
+      return true;
+    } catch {
+      state.daemonOnline = false;
+      if (pill) { pill.textContent = 'LOCAL PWA'; pill.classList.remove('status-pill--live'); }
+      voice.setDaemonContext({ url: '', token: '', online: false });
+      updateTelemetryUi(null);
+      return false;
     }
-
-    const totalMs = Math.round(performance.now() - tStart);
-    state.lastLatencyMs = totalMs;
-    core.setHudData({ latencyMs: totalMs });
-    if ($('#dialogue-metrics')) {
-      $('#dialogue-metrics').textContent = result?.tokPerSec ? `${result.tokPerSec} TOK/S · ${totalMs}ms` : `${totalMs}ms`;
-    }
-
-    const meta = `${(result?.lang || 'en').toUpperCase()} · ${result?.backend || 'majoris-core'}`;
-    aiBubble.finish(result?.reply || 'No response.', meta, result?.lang || 'en');
-    if (voice.muted) {
-      setTimeout(() => {
-        const nextMode = voice.listening ? 'listening' : 'idle';
-        core.setMode(nextMode);
-        updateOrbStatus(nextMode);
-      }, 350);
-    }
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      aiBubble.finish('Generation stopped.', 'ABORTED', 'en');
-    } else {
-      pushTrace({ phase: 'error', thought: err.message });
-      aiBubble.finish(`Error: ${err.message}`, 'ERROR', 'en');
-    }
-    core.setMode('idle');
-    updateOrbStatus('idle');
-    if ($('#dialogue-metrics')) $('#dialogue-metrics').textContent = 'IDLE';
-  } finally {
-    if (stopBtn) stopBtn.hidden = true;
-    state.streamAbort = null;
   }
-}
 
-async function handleUrlTranspose(url) {
-  const cleanUrl = String(url || '').trim();
-  if (!cleanUrl) return;
-  core.setMode('transposing');
-  core.pulseShockwave([0, 229, 255], 2);
-  voice.playSfx('transpose');
-  pushTrace({ phase: 'transpose', tool: 'media.transpose', thought: `Transposing URL: ${cleanUrl}` });
-  const data = await transposeUrl(cleanUrl, {
-    daemonBase: state.daemonOnline ? state.daemonUrl : null,
-    daemonToken: state.daemonToken,
-  });
-  setActiveArtifact(data);
-  stage.spawnProjection(data, { xrayOpen: true });
-  brain.remember({ kind: data.kind, title: data.title, content: `${data.title} — ${data.description || data.excerpt || ''}`, tags: [data.kind] });
-  await refreshDaemonPanels();
-  const fr = state.lang === 'fr';
-  const msg = fr
-    ? `**Source transposée :** « ${data.title} ».\n\nLe calque X-Ray cyan est verrouillé. Ajustez sa transparence ou posez vos questions directement ici.`
-    : `**Transposed source:** "${data.title}".\n\nCyan X-Ray window active — adjust opacity, pinch/zoom, drag onto the core, or ask questions right here.`;
-  appendMessage('assistant', msg, { meta: `${(data.kind || 'DATA').toUpperCase()} X-RAY`, lang: fr ? 'fr' : 'en' });
-  voice.speak(msg, fr ? 'fr' : 'en');
-  setTimeout(() => core.setMode('idle'), 1100);
-}
-
-async function handleFileDrop(file) {
-  core.setMode('transposing');
-  core.pulseShockwave([0, 229, 255], 2);
-  voice.playSfx('transpose');
-  pushTrace({ phase: 'transpose', tool: 'file.transpose', thought: `Transposing "${file.name}" (${(file.size / 1024).toFixed(1)} KB)` });
-  const item = await transposeFile(file);
-  if (item.dataUrl) state.lastVisionDataUrl = item.dataUrl;
-  setActiveArtifact(item);
-  stage.spawnProjection(item, { xrayOpen: true });
-  brain.remember({ kind: item.kind, title: item.title, content: item.excerpt || item.title, tags: [item.kind] });
-  if (state.daemonOnline && item.excerpt) {
-    const headers = { 'Content-Type': 'application/json', ...(state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {}) };
-    fetch(`${state.daemonUrl}/api/transpose`, { method: 'POST', headers, body: JSON.stringify({ title: item.title, rawText: item.excerpt }) }).catch(() => {});
+  function connectSse() {
+    if (!state.daemonOnline || !state.daemonUrl) {
+      try { state.sse?.close(); } catch { /* ignore */ }
+      state.sse = null;
+      return;
+    }
+    const tokenQ = state.daemonToken ? `?token=${encodeURIComponent(state.daemonToken)}` : '';
+    const targetUrl = `${state.daemonUrl}/api/events${tokenQ}`;
+    if (state.sse && state.sse.url === targetUrl && state.sse.readyState !== EventSource.CLOSED) {
+      return;
+    }
+    try { state.sse?.close(); } catch { /* ignore */ }
+    const es = new EventSource(targetUrl);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'connected') return;
+        if (msg.type === 'approval.requested' && msg.approval) {
+          renderApprovalCard(msg.approval);
+        } else if (msg.kind || msg.phase) {
+          pushTrace(msg);
+        }
+      } catch { /* ignore */ }
+    };
+    state.sse = es;
   }
-  await refreshDaemonPanels();
-  const fr = state.lang === 'fr';
-  const msg = fr
-    ? `**Fichier transposé (${item.kind}) :** « ${item.title} ».\n\n${item.excerpt ? item.excerpt.slice(0, 260) : 'Données indexées et prêtes pour vos questions.'}`
-    : `**Transposed file (${item.kind}):** "${item.title}".\n\n${item.excerpt ? item.excerpt.slice(0, 260) : 'Structured X-Ray data indexed and ready.'}`;
-  appendMessage('assistant', msg, { meta: `FILE · ${item.kind.toUpperCase()}`, lang: fr ? 'fr' : 'en' });
-  voice.speak(msg, fr ? 'fr' : 'en');
-  setTimeout(() => core.setMode('idle'), 1100);
-}
 
-async function handleVisionCapture(source = 'screen') {
-  try {
+  async function refreshPairingQr() {
+    const box = $('#pair-qr-box');
+    const pinEl = $('#pair-pin-val');
+    if (!box) return;
+    if (!state.daemonOnline || !state.daemonUrl) {
+      box.textContent = 'Connect a running daemon to generate a live pairing QR code.';
+      if (pinEl) pinEl.textContent = '------';
+      return;
+    }
+    try {
+      const res = await fetch(`${state.daemonUrl}/api/pair`, { headers: daemonHeaders() });
+      const d = await res.json();
+      if (d.svg) box.innerHTML = d.svg;
+      if (pinEl) pinEl.textContent = d.pin || '------';
+    } catch {
+      box.textContent = 'Could not load pairing QR.';
+    }
+  }
+
+  function toggleDrawer(name, forceOpen = null) {
+    $$('.drawer').forEach((d) => {
+      const match = d.dataset.drawer === name;
+      const shouldOpen = match ? (forceOpen !== null ? forceOpen : d.hidden) : false;
+      d.hidden = !shouldOpen;
+    });
+    $$('.hud-tab').forEach((b) => {
+      const target = document.querySelector(`.drawer[data-drawer="${b.dataset.openDrawer}"]`);
+      b.setAttribute('aria-pressed', String(Boolean(target && !target.hidden)));
+    });
+    if (name === 'memory') renderMemoryPanel();
+    if (name === 'workflows') renderWorkflowsPanel();
+    if (name === 'missions') renderMissionsPanel();
+    if (name === 'connect') refreshPairingQr();
+  }
+
+  function populateVoiceSelect() {
+    const sel = $('#cfg-voice-select');
+    if (!sel) return;
+    const list = voice.listBrowserVoices('all');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Auto-Select Highest Naturalness</option>';
+    for (const v of list.slice(0, 30)) {
+      const o = document.createElement('option');
+      o.value = v.name;
+      o.textContent = `${v.name} (${v.lang})`;
+      sel.append(o);
+    }
+    if (cur) sel.value = cur;
+  }
+
+  function renderMemoryPanel() {
+    const list = $('#memory-list');
+    if (!list) return;
+    const items = brain.listMemory ? brain.listMemory() : [];
+    if ($('#tel-mem')) $('#tel-mem').textContent = `${items.length} NODES`;
+    core.setHudData({ memNodes: items.length });
+    list.innerHTML = items.length
+      ? items.slice(0, 18).map((it) => `<div class="mem-card"><div class="mem-head"><strong>${escapeHtml(it.title)}</strong><span class="msn-cadence">${escapeHtml(it.kind || 'note')}</span></div><p>${escapeHtml(String(it.content || '').slice(0, 140))}</p></div>`).join('')
+      : '<p class="drawer__sub">No local memory nodes yet.</p>';
+  }
+
+  function renderWorkflowsPanel() {
+    const host = $('#workflows-list');
+    if (!host) return;
+    host.innerHTML = '';
+    for (const wf of state.workflows) {
+      const card = document.createElement('div');
+      card.className = 'wf-card';
+      card.innerHTML = `<div class="wf-head"><strong>${escapeHtml(wf.name)}</strong><button type="button" class="mini-btn mini-btn--primary">Run</button></div><p>${escapeHtml(wf.description || '')}</p>`;
+      card.querySelector('button').addEventListener('click', () => {
+        const topic = $('#wf-topic')?.value?.trim() || '';
+        toggleDrawer('workflows', false);
+        submitCommand(`workflow:${wf.id} ${topic}`.trim());
+      });
+      host.append(card);
+    }
+  }
+
+  function renderMissionsPanel() {
+    const host = $('#missions-list');
+    if (!host) return;
+    const list = brain.listMissions ? brain.listMissions() : [];
+    host.innerHTML = list.length
+      ? list.map((m) => `<div class="msn-card ${m.enabled === false ? 'is-paused' : ''}"><div class="msn-top"><strong>${escapeHtml(m.name)}</strong><span class="msn-cadence">${escapeHtml(String(m.intervalSec || 120))}s</span></div><p class="msn-summary">${escapeHtml(m.prompt || '')}</p></div>`).join('')
+      : '<p class="drawer__sub">No 24/7 missions armed yet.</p>';
+  }
+
+  function openTransposeModal() {
+    const dlg = $('#transpose-dialog');
+    if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+  }
+
+  async function triggerVisionCapture() {
     core.setMode('transposing');
-    pushTrace({ phase: 'vision', thought: `Requesting live ${source} capture…` });
-    const frame = await captureVisionFrame(source);
-    state.lastVisionDataUrl = frame.dataUrl;
-    setActiveArtifact(frame);
-    stage.spawnProjection(frame, { xrayOpen: true });
-    brain.remember({ kind: 'vision', title: frame.title, content: frame.excerpt, tags: ['vision', source] });
-    core.pulseShockwave([125, 249, 255], 2);
-    voice.playSfx('transpose');
-    renderMemoryPanel();
-    const fr = state.lang === 'fr';
-    const msg = fr
-      ? `**Capture ${source === 'camera' ? 'caméra' : 'écran'} verrouillée** (${frame.width}×${frame.height}px). Posez-moi vos questions sur cette image.`
-      : `**Live ${source} capture locked** (${frame.width}×${frame.height}px). Ask me anything about this frame.`;
-    appendMessage('assistant', msg, { meta: `VISION · ${source.toUpperCase()}`, lang: fr ? 'fr' : 'en' });
-    voice.speak(msg, fr ? 'fr' : 'en');
-    setTimeout(() => core.setMode('idle'), 1100);
-  } catch (err) {
+    try {
+      const frame = await captureVisionFrame({ prefer: 'camera' });
+      if (frame?.dataUrl) {
+        state.lastVisionDataUrl = frame.dataUrl;
+        stage.spawn({
+          kind: 'image',
+          title: 'Live Camera Vision Frame',
+          dataUrl: frame.dataUrl,
+          summary: 'Captured visual frame ready for analysis.',
+          extractedText: 'Live camera frame attached to active context.',
+        });
+        pushTrace({ phase: 'transpose', tool: 'vision.camera', thought: 'Captured live vision frame' });
+      }
+    } catch (err) {
+      pushTrace({ phase: 'error', thought: `Vision unavailable: ${err?.message || err}` });
+    } finally {
+      core.setMode('idle');
+    }
+  }
+
+  // Wire UI Events
+  $$('.hud-tab').forEach((b) => b.addEventListener('click', () => toggleDrawer(b.dataset.openDrawer)));
+  $$('.drawer-close').forEach((b) => b.addEventListener('click', () => {
+    const dr = b.closest('.drawer');
+    if (dr) dr.hidden = true;
+    $$('.hud-tab').forEach((t) => t.setAttribute('aria-pressed', 'false'));
+  }));
+  $('#btn-expand-trace')?.addEventListener('click', () => toggleDrawer('glassbox', true));
+  $('#btn-side-llm')?.addEventListener('click', () => toggleDrawer('brain', true));
+  $('#btn-side-voice')?.addEventListener('click', () => toggleDrawer('voice', true));
+  $('#btn-quick-llm')?.addEventListener('click', () => toggleDrawer('brain', true));
+  $('#btn-quick-voice')?.addEventListener('click', () => toggleDrawer('voice', true));
+  $('#chip-brain')?.addEventListener('click', () => toggleDrawer('brain', true));
+  $('#chip-voice')?.addEventListener('click', () => toggleDrawer('voice', true));
+  $('#chip-transpose')?.addEventListener('click', openTransposeModal);
+  $('#chip-vision')?.addEventListener('click', triggerVisionCapture);
+  $('#chip-audit')?.addEventListener('click', () => submitCommand('Inspect system telemetry'));
+  $('#btn-close-transpose')?.addEventListener('click', () => $('#transpose-dialog')?.close());
+  $('#btn-clear-artifact')?.addEventListener('click', () => setActiveArtifact(null));
+  $('#btn-stop-gen')?.addEventListener('click', () => { state.streamAbort?.abort(); voice.stopSpeaking(); });
+  $('#btn-unlock-audio')?.addEventListener('click', () => {
+    voice.unlockAudio();
+    const b = $('#audio-blocked-banner');
+    if (b) b.hidden = true;
+  });
+  $('#btn-motion')?.addEventListener('click', (ev) => {
+    const next = !core.paused;
+    core.setPaused(next);
+    ev.currentTarget.textContent = next ? 'Resume' : 'Pause';
+  });
+  $('#btn-mute')?.addEventListener('click', () => updateMuteUi(!voice.muted));
+  $('#sel-persona')?.addEventListener('change', (ev) => {
+    state.persona = ev.target.value;
+    localStorage.setItem('majoris_persona', state.persona);
+  });
+  $$('.lang-btn').forEach((b) => b.addEventListener('click', () => setLangMode(b.dataset.lang)));
+  $('#btn-mic')?.addEventListener('click', () => {
+    voice.unlockAudio();
+    if (voice.listening) voice.stopListening();
+    else voice.startListening({ continuous: Boolean($('#chk-wake')?.checked) });
+  });
+  $('#chk-wake')?.addEventListener('change', (ev) => voice.toggleWakeWord?.(ev.target.checked));
+  $('#chk-continuous')?.addEventListener('change', (ev) => {
+    state.voiceConfig.continuousConversation = ev.target.checked;
+    voice.setConfig({ continuousConversation: ev.target.checked });
+    localStorage.setItem('majoris_voice_cfg', JSON.stringify({ ...state.voiceConfig, apiKey: '' }));
+  });
+  $('#chk-barge-in')?.addEventListener('change', (ev) => {
+    state.voiceConfig.bargeIn = ev.target.checked;
+    voice.setConfig({ bargeIn: ev.target.checked });
+    localStorage.setItem('majoris_voice_cfg', JSON.stringify({ ...state.voiceConfig, apiKey: '' }));
+  });
+
+  // Session controls
+  $('#session-select')?.addEventListener('change', (ev) => {
+    state.activeSessionId = ev.target.value;
+    persistSessions();
+    renderActiveSession();
+  });
+  $('#btn-new-session')?.addEventListener('click', () => {
+    const id = `sess_${Date.now().toString(36)}`;
+    state.sessions.unshift({ id, title: `Session ${state.sessions.length + 1}`, messages: [], createdAt: new Date().toISOString() });
+    state.activeSessionId = id;
+    persistSessions();
+    renderActiveSession();
+  });
+  $('#btn-del-session')?.addEventListener('click', () => {
+    state.sessions = state.sessions.filter((s) => s.id !== state.activeSessionId);
+    ensureSessionState();
+    persistSessions();
+    renderActiveSession();
+  });
+  $('#btn-clear-chat')?.addEventListener('click', clearCurrentSession);
+  $('#btn-export-md')?.addEventListener('click', () => {
+    const sess = getActiveSession();
+    const md = `# ${sess.title}\n\n` + sess.messages.map((m) => `### ${m.role === 'user' ? 'User' : 'MAJORIS 2.0'}\n\n${m.text}\n`).join('\n---\n\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
+    a.download = `majoris-session-${Date.now()}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+
+  // Auto-growing textarea omnibar (Enter sends, Shift+Enter newline)
+  const cmdInput = $('#cmd-input');
+  cmdInput?.addEventListener('input', () => autoGrowInput(cmdInput));
+  cmdInput?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      submitCommand(cmdInput.value);
+    }
+  });
+  $('#cmd-form')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    submitCommand(cmdInput.value);
+  });
+
+  // Prevent #wf-topic-form Enter reload!
+  $('#wf-topic-form')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const topic = $('#wf-topic')?.value?.trim() || '';
+    if (!topic) return;
+    toggleDrawer('workflows', false);
+    submitCommand(`workflow:deep-research-brief ${topic}`);
+  });
+
+  // Transposition file inputs + modal + global clipboard paste
+  const handleFiles = async (fileList) => {
+    if (!fileList?.length) return;
+    core.setMode('transposing');
+    for (const file of fileList) {
+      try {
+        const artifact = await transposeFile(file, { lang: state.lang === 'auto' ? 'en' : state.lang });
+        stage.spawn(artifact);
+        setActiveArtifact(artifact);
+        pushTrace({ phase: 'transpose', tool: 'file.transpose', thought: `Transposed ${file.name}` });
+      } catch (err) {
+        pushTrace({ phase: 'error', thought: `Transpose error (${file.name}): ${err?.message || err}` });
+      }
+    }
     core.setMode('idle');
-    appendMessage('assistant', `Vision capture cancelled or unavailable: ${err.message}`, { meta: 'VISION' });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Drag & Drop Anywhere Onto Viewport
-// ---------------------------------------------------------------------------
-let dragDepth = 0;
-window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; core.setDropTarget(true); });
-window.addEventListener('dragover', (e) => { e.preventDefault(); core.setPointer(e.clientX, e.clientY); });
-window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) core.setDropTarget(false); });
-window.addEventListener('drop', async (e) => {
-  e.preventDefault();
-  dragDepth = 0;
-  core.setDropTarget(false);
-  const files = [...(e.dataTransfer?.files || [])];
-  if (files.length) {
-    for (const f of files.slice(0, 4)) await handleFileDrop(f);
-    return;
-  }
-  const droppedText = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain') || '';
-  const url = droppedText.match(/https?:\/\/[^\s]+/i)?.[0];
-  if (url) await handleUrlTranspose(url);
-  else if (droppedText.trim()) await submitCommand(droppedText.trim());
-});
-
-// ---------------------------------------------------------------------------
-// Drawers & Panels
-// ---------------------------------------------------------------------------
-function toggleDrawer(name) {
-  $$('.drawer').forEach((d) => {
-    const show = d.dataset.drawer === name && d.hidden;
-    d.hidden = !show;
+  };
+  $('#file-input')?.addEventListener('change', (ev) => { handleFiles(ev.target.files); ev.target.value = ''; });
+  $('#transpose-file-input')?.addEventListener('change', (ev) => {
+    handleFiles(ev.target.files);
+    ev.target.value = '';
+    $('#transpose-dialog')?.close();
   });
-  $$('[data-open-drawer]').forEach((b) => {
-    const target = $(`.drawer[data-drawer="${b.dataset.openDrawer}"]`);
-    b.setAttribute('aria-pressed', String(target && !target.hidden));
+  $('#transpose-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const raw = $('#transpose-url-input')?.value?.trim();
+    if (!raw) return;
+    $('#transpose-dialog')?.close();
+    core.setMode('transposing');
+    try {
+      const art = await transposeInput(raw, {
+        daemonUrl: state.daemonOnline ? state.daemonUrl : '',
+        daemonHeaders: daemonHeaders(),
+        lang: state.lang === 'auto' ? 'en' : state.lang,
+      });
+      stage.spawn(art);
+      setActiveArtifact(art);
+      pushTrace({ phase: 'transpose', tool: 'url.transpose', thought: `Transposed ${art.title}` });
+    } catch (err) {
+      pushTrace({ phase: 'error', thought: `URL transpose error: ${err?.message || err}` });
+    } finally {
+      core.setMode('idle');
+    }
   });
-  if (name === 'memory') renderMemoryPanel();
-  if (name === 'voice') populateVoiceSelect();
-}
-
-function renderWorkflowsPanel() {
-  const host = $('#workflows-list');
-  if (!host) return;
-  host.innerHTML = '';
-  for (const wf of state.workflows) {
-    const card = document.createElement('div');
-    card.className = 'wf-card';
-    card.innerHTML = `
-      <div class="wf-head">
-        <strong>${escapeHtml(wf.name)}</strong>
-        <button type="button" class="mini-btn mini-btn--primary" data-wf-run="${wf.id}">Run</button>
-      </div>
-      <p>${escapeHtml(wf.description)}</p>
-    `;
-    card.querySelector('[data-wf-run]').addEventListener('click', async () => {
-      const topic = $('#wf-topic')?.value.trim() || '';
-      toggleDrawer(null);
-      await submitCommand(`workflow:${wf.id}${topic ? ` ${topic}` : ''}`);
-    });
-    host.append(card);
-  }
-}
-
-function renderMissionsPanel(list = brain.missions) {
-  const host = $('#missions-list');
-  if (!host) return;
-  host.innerHTML = '';
-  if (!list.length) {
-    host.innerHTML = '<p class="drawer__sub">No 24/7 missions armed yet. Create one above to run autonomously.</p>';
-    return;
-  }
-  for (const m of list) {
-    const card = document.createElement('div');
-    card.className = `msn-card${m.enabled ? '' : ' is-paused'}`;
-    card.innerHTML = `
-      <div class="msn-top">
-        <strong>${escapeHtml(m.name)}</strong>
-        <span class="msn-cadence">${m.enabled ? 'ACTIVE' : 'PAUSED'} · ${m.intervalSec}s · #${m.runCount || 0}</span>
-      </div>
-      <p class="msn-summary">${escapeHtml(m.lastSummary || m.prompt)}</p>
-      <div class="msn-actions">
-        <button type="button" class="mini-btn" data-msn-run="${m.id}">Run Now</button>
-        <button type="button" class="mini-btn" data-msn-toggle="${m.id}">${m.enabled ? 'Pause' : 'Resume'}</button>
-        <button type="button" class="mini-btn mini-btn--danger" data-msn-del="${m.id}">Delete</button>
-      </div>
-    `;
-    card.querySelector('[data-msn-run]').addEventListener('click', async () => {
-      if (state.daemonOnline) {
-        const headers = state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {};
-        await fetch(`${state.daemonUrl}/api/missions/${m.id}/run`, { method: 'POST', headers });
-        await refreshDaemonPanels();
-      } else await submitCommand(m.prompt);
-    });
-    card.querySelector('[data-msn-toggle]').addEventListener('click', async () => {
-      if (state.daemonOnline) {
-        const headers = state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {};
-        await fetch(`${state.daemonUrl}/api/missions/${m.id}/toggle`, { method: 'POST', headers });
-        await refreshDaemonPanels();
-      } else { brain.toggleMission(m.id); renderMissionsPanel(); }
-    });
-    card.querySelector('[data-msn-del]').addEventListener('click', async () => {
-      if (state.daemonOnline) {
-        const headers = state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {};
-        await fetch(`${state.daemonUrl}/api/missions/${m.id}`, { method: 'DELETE', headers });
-        await refreshDaemonPanels();
-      } else { brain.deleteMission(m.id); renderMissionsPanel(); }
-    });
-    host.append(card);
-  }
-}
-
-function drawKnowledgeGraph(graph) {
-  const canvas = $('#memory-graph-canvas');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  const w = canvas.width, h = canvas.height;
-  ctx.fillStyle = '#010810';
-  ctx.fillRect(0, 0, w, h);
-
-  const nodes = (graph?.nodes || []).slice(0, 14);
-  if (!nodes.length) {
-    ctx.fillStyle = 'rgba(154, 212, 230, 0.55)';
-    ctx.font = '400 10.5px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('Memory graph builds automatically as you ask, remember, or transpose', w / 2, h / 2);
-    return;
-  }
-
-  const cx = w / 2, cy = h / 2, rx = w * 0.37, ry = h * 0.34;
-  const pos = new Map();
-  nodes.forEach((n, i) => {
-    const a = (i / Math.max(1, nodes.length)) * Math.PI * 2 - Math.PI / 2;
-    pos.set(n.id, { x: nodes.length === 1 ? cx : cx + Math.cos(a) * rx, y: nodes.length === 1 ? cy : cy + Math.sin(a) * ry, n });
+  document.addEventListener('paste', async (ev) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    try {
+      const art = await transposeClipboardEvent(ev.clipboardData, { lang: state.lang === 'auto' ? 'en' : state.lang });
+      if (art) {
+        stage.spawn(art);
+        setActiveArtifact(art);
+        pushTrace({ phase: 'transpose', tool: 'clipboard.transpose', thought: `Transposed clipboard: ${art.title}` });
+      }
+    } catch { /* ignore */ }
   });
 
-  ctx.strokeStyle = 'rgba(0, 229, 255, 0.3)';
-  ctx.lineWidth = 1;
-  for (const e of graph?.edges || []) {
-    const a = pos.get(e.source), b = pos.get(e.target);
-    if (!a || !b) continue;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  // Brain drawer
+  const modelSel = $('#cfg-browser-model');
+  if (modelSel && Array.isArray(BROWSER_MODELS)) {
+    modelSel.innerHTML = BROWSER_MODELS.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)} (${escapeHtml(m.runtime)})</option>`).join('');
   }
+  $('#brain-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    core.setMode('loading');
+    try {
+      await neuralLLM.loadModel(modelSel?.value || '', (p) => {
+        const pct = Math.round((p.progress || 0) * 100);
+        if ($('#brain-progress-fill')) $('#brain-progress-fill').style.inlineSize = `${pct}%`;
+        if ($('#brain-progress-text')) $('#brain-progress-text').textContent = p.text || `${pct}%`;
+        core.setLoadProgress(p.progress || 0, `LLM ${pct}%`);
+      });
+      if ($('#tel-brain')) $('#tel-brain').textContent = String(neuralLLM.modelId || 'WEBGPU').slice(0, 14).toUpperCase();
+      if ($('#banner-brain')) $('#banner-brain').textContent = neuralLLM.modelId || 'Local LLM';
+      core.setHudData({ brain: String(neuralLLM.modelId || 'LOCAL LLM').toUpperCase() });
+    } catch (err) {
+      if ($('#brain-progress-text')) $('#brain-progress-text').textContent = `Load error: ${err?.message || err}`;
+    } finally {
+      core.setLoadProgress(0, '');
+      core.setMode('idle');
+    }
+  });
+  $('#btn-clear-brain-cache')?.addEventListener('click', async () => {
+    await neuralLLM.purgeCache?.();
+    if ($('#brain-progress-text')) $('#brain-progress-text').textContent = 'Model cache cleared.';
+  });
 
-  ctx.font = '500 9px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  for (const { x, y, n } of pos.values()) {
-    ctx.fillStyle = n.kind === 'youtube' || n.kind === 'research' ? '#2ef2a5' : '#00e5ff';
-    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(232, 251, 255, 0.86)';
-    ctx.fillText((n.title || '').slice(0, 15), x, y + 13);
-  }
-}
+  // Voice studio drawer
+  $('#btn-enable-vits-en')?.addEventListener('click', () => { voice.unlockAudio(); voice.enableLocalNeuralVoice?.({ engine: 'vits', lang: 'en', voiceId: 'en_GB-alan-medium', silent: false }); });
+  $('#btn-enable-vits-fr-m')?.addEventListener('click', () => { voice.unlockAudio(); voice.enableLocalNeuralVoice?.({ engine: 'vits', lang: 'fr', voiceId: 'fr_FR-tom-medium', silent: false }); });
+  $('#btn-enable-vits-fr')?.addEventListener('click', () => { voice.unlockAudio(); voice.enableLocalNeuralVoice?.({ engine: 'vits', lang: 'fr', voiceId: 'fr_FR-siwis-medium', silent: false }); });
+  $('#btn-enable-kokoro')?.addEventListener('click', () => { voice.unlockAudio(); voice.enableLocalNeuralVoice?.({ engine: 'kokoro', lang: 'en', silent: false }); });
+  $('#cfg-voice-speed')?.addEventListener('input', (ev) => {
+    if ($('#voice-speed-val')) $('#voice-speed-val').textContent = `${Number(ev.target.value).toFixed(2)}×`;
+    voice.setConfig({ speed: Number(ev.target.value) });
+  });
+  $('#voice-form')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const ttsKey = $('#cfg-tts-key')?.value?.trim() || '';
+    if (ttsKey) sessionStorage.setItem('majoris_tts_key', ttsKey);
+    const next = {
+      provider: $('#cfg-voice-provider')?.value || 'auto',
+      voiceName: $('#cfg-voice-custom')?.value?.trim() || $('#cfg-voice-select')?.value || '',
+      ttsBaseUrl: $('#cfg-tts-url')?.value?.trim() || '',
+      speed: Number($('#cfg-voice-speed')?.value || 0.98),
+      continuousConversation: Boolean($('#chk-continuous')?.checked),
+      bargeIn: Boolean($('#chk-barge-in')?.checked),
+    };
+    state.voiceConfig = { ...state.voiceConfig, ...next, apiKey: ttsKey || state.voiceConfig.apiKey };
+    voice.setConfig(state.voiceConfig);
+    localStorage.setItem('majoris_voice_cfg', JSON.stringify(next));
+  });
+  $('#btn-test-fr')?.addEventListener('click', () => { voice.unlockAudio(); voice.speak('Système vocal neural MAJORIS 2.0 opérationnel en français.', 'fr'); });
+  $('#btn-test-en')?.addEventListener('click', () => { voice.unlockAudio(); voice.speak('MAJORIS 2.0 neural voice engine is online and ready.', 'en'); });
 
-function renderMemoryPanel(items = brain.memory, graph = null) {
-  const host = $('#memory-list');
-  if ($('#tel-mem')) $('#tel-mem').textContent = `${items.length} NODE${items.length === 1 ? '' : 'S'}`;
-  core.setHudData({ memNodes: items.length });
-  drawKnowledgeGraph(graph || brain.buildMemoryGraph());
-  if (!host) return;
-  host.innerHTML = '';
-  if (!items.length) {
-    host.innerHTML = '<p class="drawer__sub">No memories stored yet. Say "Remember: ..." or transpose any file/link to populate your semantic memory.</p>';
-    return;
-  }
-  for (const it of items.slice(0, 22)) {
-    const card = document.createElement('div');
-    card.className = 'mem-card';
-    card.innerHTML = `
-      <div class="mem-head">
-        <span class="holo-kind">${escapeHtml((it.kind || 'FACT').toUpperCase())}</span>
-        <strong>${escapeHtml(it.title)}</strong>
-      </div>
-      <p>${escapeHtml((it.content || '').slice(0, 170))}</p>
-    `;
-    host.append(card);
-  }
-}
+  // Connect & QR Pairing & Purge Local Data
+  $('#cfg-daemon').value = state.daemonUrl;
+  $('#cfg-llm-base').value = state.llmConfig.openaiBase;
+  $('#cfg-llm-model').value = state.llmConfig.model;
+  $('#btn-refresh-pair')?.addEventListener('click', refreshPairingQr);
+  $('#connect-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    state.daemonUrl = ($('#cfg-daemon')?.value || '').trim().replace(/\/+$/, '');
+    const tok = ($('#cfg-token')?.value || '').trim();
+    const key = ($('#cfg-llm-key')?.value || '').trim();
+    state.daemonToken = tok;
+    state.llmConfig = {
+      openaiBase: ($('#cfg-llm-base')?.value || '').trim(),
+      model: ($('#cfg-llm-model')?.value || '').trim(),
+      openaiKey: key,
+    };
+    localStorage.setItem('majoris_daemon_url', state.daemonUrl);
+    localStorage.setItem('majoris_llm_meta', JSON.stringify({ openaiBase: state.llmConfig.openaiBase, model: state.llmConfig.model }));
+    if (tok) sessionStorage.setItem('majoris_daemon_token', tok);
+    else sessionStorage.removeItem('majoris_daemon_token');
+    if (key) sessionStorage.setItem('majoris_llm_key', key);
+    else sessionStorage.removeItem('majoris_llm_key');
+    await probeDaemon();
+    refreshPairingQr();
+  });
+  $('#btn-purge-local')?.addEventListener('click', () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    state.sessions = [];
+    ensureSessionState();
+    renderActiveSession();
+    neuralLLM.purgeCache?.().catch(() => {});
+  });
 
-function populateVoiceSelect() {
-  const sel = $('#cfg-voice-select');
-  if (!sel) return;
-  const current = state.voiceConfig.voiceName || '';
-  const list = voice.listBrowserVoices('all');
-  sel.innerHTML = '<option value="">Auto-Select Highest Naturalness</option>';
-  for (const v of list.slice(0, 40)) {
-    const opt = document.createElement('option');
-    opt.value = v.name;
-    opt.textContent = `${v.natural ? '★ ' : ''}${v.name} (${v.lang})`;
-    if (v.name === current) opt.selected = true;
-    sel.append(opt);
-  }
-}
+  // Mission form
+  $('#mission-form')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const name = $('#msn-name')?.value?.trim();
+    const prompt = $('#msn-prompt')?.value?.trim();
+    const intervalSec = Math.max(15, Number($('#msn-sec')?.value || 120));
+    if (name && prompt) {
+      brain.addMission?.({ name, prompt, intervalSec });
+      $('#msn-name').value = '';
+      $('#msn-prompt').value = '';
+      renderMissionsPanel();
+    }
+  });
 
-function populateBrowserModels() {
-  const sel = $('#cfg-browser-model');
-  if (!sel) return;
-  sel.innerHTML = '';
-  for (const m of BROWSER_MODELS) {
-    const opt = document.createElement('option');
-    opt.value = m.id;
-    opt.textContent = m.label;
-    sel.append(opt);
-  }
-}
+  // Copy command buttons
+  $$('[data-copy-cmd]').forEach((btn) => btn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(btn.dataset.copyCmd); } catch { /* ignore */ }
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+  }));
 
-// ---------------------------------------------------------------------------
-// Native <dialog> Modals + Progressive Light-Dismiss Fallback
-// ---------------------------------------------------------------------------
-const transposeDialog = $('#transpose-dialog');
-const cmdkDialog = $('#cmdk-dialog');
-
-if (!('closedBy' in HTMLDialogElement.prototype)) {
-  const outside = (e, dialog) => {
-    const r = dialog.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  // Command palette
+  const cmdkItems = [
+    { label: 'Transpose URL / YouTube', desc: 'Open user-driven X-Ray transposer', tag: 'SPATIAL', run: openTransposeModal },
+    { label: 'Capture Camera Vision', desc: 'Lock visual frame into active context', tag: 'VISION', run: triggerVisionCapture },
+    { label: 'System Telemetry Audit', desc: 'Query live CPU, RAM, disk, and uptime', tag: 'TOOL', run: () => submitCommand('Inspect system telemetry') },
+    { label: 'Open Glass-Box Trace', desc: 'Inspect tool traces and safety approvals', tag: 'TRACE', run: () => toggleDrawer('glassbox', true) },
+    { label: 'Open Local Neural Brain', desc: 'Load WebGPU / WASM browser LLM', tag: 'LLM', run: () => toggleDrawer('brain', true) },
+    { label: 'Open Voice Studio', desc: 'Configure Piper / Kokoro neural voice', tag: 'VOICE', run: () => toggleDrawer('voice', true) },
+    { label: 'Install & LAN QR Pairing', desc: 'Pair mobile PWA or connect daemon', tag: 'LINK', run: () => toggleDrawer('connect', true) },
+  ];
+  const openCmdk = () => {
+    const dlg = $('#cmdk-dialog');
+    const list = $('#cmdk-list');
+    const inp = $('#cmdk-input');
+    if (!dlg || !list) return;
+    const render = (q = '') => {
+      const low = q.toLowerCase();
+      list.innerHTML = '';
+      for (const it of cmdkItems.filter((x) => !low || x.label.toLowerCase().includes(low) || x.desc.toLowerCase().includes(low))) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cmdk-item';
+        b.innerHTML = `<div><strong>${escapeHtml(it.label)}</strong><span>${escapeHtml(it.desc)}</span></div><span class="cmdk-tag">${escapeHtml(it.tag)}</span>`;
+        b.addEventListener('click', () => { dlg.close(); it.run(); });
+        list.append(b);
+      }
+    };
+    render('');
+    if (inp) inp.oninput = () => render(inp.value);
+    dlg.showModal();
   };
-  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
-    let pressedOutside = false;
-    dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
-    dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+  $('#btn-cmdk')?.addEventListener('click', openCmdk);
+  document.addEventListener('keydown', (ev) => {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+      ev.preventDefault();
+      openCmdk();
+    }
+  });
+
+  // PWA Install Prompt & Service Worker
+  window.addEventListener('beforeinstallprompt', (ev) => {
+    ev.preventDefault();
+    state.deferredInstallPrompt = ev;
+  });
+  $('#btn-install-pwa')?.addEventListener('click', async () => {
+    if (state.deferredInstallPrompt) {
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+    } else {
+      toggleDrawer('connect', true);
+    }
+  });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
+
+  // Initial boot (zero uninvited demo videos, honest telemetry, restore sessions & cached weights)
+  renderActiveSession();
+  updateTelemetryUi(null);
+  populateVoiceSelect();
+  probeDaemon().then((online) => {
+    if (!online) {
+      brain.startMissionLoop?.((m) => pushTrace({ phase: 'mission', title: m.name, detail: 'Executed standalone mission' }));
+    }
+  });
+  voice.initCachedVoices?.();
+  neuralLLM.autoRestoreCached?.().then((res) => {
+    if (res?.restored && $('#tel-brain')) {
+      $('#tel-brain').textContent = String(res.modelId || 'WEBGPU').slice(0, 14).toUpperCase();
+    }
+  });
+
+  window.MAJORIS = { core, voice, brain, neuralLLM, stage, state };
+
+  window.addEventListener('pagehide', () => {
+    try { state.streamAbort?.abort(); } catch { /* ignore */ }
+    try { state.sse?.close?.(); } catch { /* ignore */ }
+    try { voice.destroy?.(); } catch { /* ignore */ }
+    try { core.destroy?.(); } catch { /* ignore */ }
+  });
+
+  // Poll daemon telemetry every 4s when online
+  setInterval(async () => {
+    if (!state.daemonOnline || document.hidden) return;
+    try {
+      const res = await fetch(`${state.daemonUrl}/api/telemetry`, { headers: daemonHeaders() });
+      if (res.ok) {
+        const d = await res.json();
+        updateTelemetryUi(d.telemetry);
+        if ($('#tel-mem')) $('#tel-mem').textContent = `${d.memoryCount || 0} NODES`;
+      }
+    } catch { /* ignore transient glitch */ }
+  }, 4000);
 }
-
-function openTransposeModal() {
-  $('#transpose-url-input').value = '';
-  if (!transposeDialog.open) transposeDialog.showModal();
-}
-function closeTransposeModal() { if (transposeDialog.open) transposeDialog.close(); }
-
-const CMDK_ACTIONS = [
-  { title: 'Transpose Your Own URL / YouTube / arXiv / GitHub', desc: 'Paste any link to open its cyan X-Ray HUD window', tag: 'TRANSPOSE', run: openTransposeModal },
-  { title: 'Open Local File (Video, Audio, Image, CSV, JSON, Code)', desc: 'Pick any file from your device', tag: 'FILE', run: () => $('#file-input').click() },
-  { title: 'Load On-Device Local AI Brain (Qwen 2.5 WebGPU / WASM)', desc: 'Stream a real local LLM directly inside your browser', tag: 'LOCAL AI', run: () => toggleDrawer('brain') },
-  { title: 'Human Neural Voice Studio (Piper EN/FR & Kokoro-82M)', desc: 'Switch between Alan UK, Tom FR, Siwis FR, or Kokoro-82M', tag: 'VOICE', run: () => toggleDrawer('voice') },
-  { title: 'Live Screen Vision Capture', desc: 'Capture your screen into a spatial X-Ray window', tag: 'VISION', run: () => handleVisionCapture('screen') },
-  { title: 'Live Camera Vision Capture', desc: 'Capture webcam or smartphone camera frame', tag: 'VISION', run: () => handleVisionCapture('camera') },
-  { title: 'Check Live Weather (Paris)', desc: 'Real-time Open-Meteo conditions & 3-day outlook', tag: 'LIVE', run: () => submitCommand('weather in Paris') },
-  { title: 'Run Playbook: System Health & Process Audit', desc: 'Inspect CPU, RAM, disk, and top live processes', tag: 'PLAYBOOK', run: () => submitCommand('workflow:system-health-audit') },
-  { title: 'Open Glass-Box Live Trace', desc: 'Inspect every intent, memory hit, tool call & latency', tag: 'TRACE', run: () => toggleDrawer('glassbox') },
-  { title: 'Export Written Session (.md)', desc: 'Download full Markdown conversation dossier', tag: 'EXPORT', run: exportSessionMarkdown },
-];
-
-function openCmdk() {
-  $('#cmdk-input').value = '';
-  renderCmdk('');
-  if (!cmdkDialog.open) cmdkDialog.showModal();
-}
-function closeCmdk() { if (cmdkDialog.open) cmdkDialog.close(); }
-
-function renderCmdk(filter) {
-  const q = String(filter || '').toLowerCase().trim();
-  const host = $('#cmdk-list');
-  host.innerHTML = '';
-  for (const act of CMDK_ACTIONS.filter((a) => !q || `${a.title} ${a.desc} ${a.tag}`.toLowerCase().includes(q))) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'cmdk-item';
-    btn.innerHTML = `<div><strong>${escapeHtml(act.title)}</strong><span>${escapeHtml(act.desc)}</span></div><span class="cmdk-tag">${escapeHtml(act.tag)}</span>`;
-    btn.addEventListener('click', () => { closeCmdk(); act.run(); });
-    host.append(btn);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Wire All UI Events
-// ---------------------------------------------------------------------------
-window.addEventListener('pointermove', (e) => core.setPointer(e.clientX, e.clientY), { passive: true });
-window.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    if (cmdkDialog.open) closeCmdk(); else openCmdk();
-  }
-});
-
-$('#btn-cmdk').addEventListener('click', openCmdk);
-$('#cmdk-input').addEventListener('input', (e) => renderCmdk(e.target.value));
-$('#btn-close-transpose').addEventListener('click', closeTransposeModal);
-
-$('#transpose-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const url = $('#transpose-url-input').value.trim();
-  if (!url) return;
-  closeTransposeModal();
-  await handleUrlTranspose(url);
-});
-$('#transpose-file-input').addEventListener('change', async (e) => {
-  closeTransposeModal();
-  for (const f of [...(e.target.files || [])]) await handleFileDrop(f);
-  e.target.value = '';
-});
-
-$('#cmd-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  submitCommand($('#cmd-input').value);
-});
-
-$('#btn-stop-gen').addEventListener('click', () => {
-  state.streamAbort?.abort();
-  neuralLLM.abort();
-  voice.stopSpeaking();
-});
-
-$('#btn-motion').addEventListener('click', (e) => {
-  const nextPaused = !core.paused;
-  core.setPaused(nextPaused);
-  e.currentTarget.textContent = nextPaused ? 'Play' : 'Pause';
-});
-
-$('#btn-mic').addEventListener('click', () => {
-  if (voice.listening) { voice.stopListening(); return; }
-  try {
-    voice.langMode = state.lang;
-    voice.startListening({ continuous: $('#chk-wake').checked });
-  } catch (err) {
-    appendMessage('assistant', err.message, { meta: 'VOICE' });
-  }
-});
-
-$('#btn-mute').addEventListener('click', (e) => {
-  voice.muted = !voice.muted;
-  e.currentTarget.setAttribute('aria-pressed', String(!voice.muted));
-  if (voice.muted) voice.stopSpeaking();
-});
-
-$('#sel-persona').value = state.persona;
-$('#sel-persona').addEventListener('change', (e) => {
-  state.persona = e.target.value;
-  localStorage.setItem('majoris_persona', state.persona);
-  pushTrace({ phase: 'persona', thought: `Switched cognitive profile to ${state.persona.toUpperCase()}` });
-});
-
-$$('[data-lang]').forEach((b) => b.addEventListener('click', () => {
-  state.lang = b.dataset.lang;
-  voice.langMode = state.lang;
-  $$('[data-lang]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-}));
-
-$$('[data-open-drawer]').forEach((b) => b.addEventListener('click', () => toggleDrawer(b.dataset.openDrawer)));
-$$('.drawer-close').forEach((b) => b.addEventListener('click', () => {
-  b.closest('.drawer').hidden = true;
-  $$('[data-open-drawer]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
-}));
-
-// Left tactical rail buttons
-$('#btn-expand-trace').addEventListener('click', () => toggleDrawer('glassbox'));
-$('#btn-side-llm').addEventListener('click', () => toggleDrawer('brain'));
-$('#btn-side-voice').addEventListener('click', () => toggleDrawer('voice'));
-
-// Quick Action Chips
-$('#chip-transpose').addEventListener('click', openTransposeModal);
-$('#chip-vision').addEventListener('click', () => handleVisionCapture('screen'));
-$('#chip-brain').addEventListener('click', () => toggleDrawer('brain'));
-$('#chip-voice').addEventListener('click', () => toggleDrawer('voice'));
-$('#chip-audit').addEventListener('click', () => submitCommand('workflow:system-health-audit'));
-$('#file-input').addEventListener('change', async (e) => {
-  for (const f of [...(e.target.files || [])]) await handleFileDrop(f);
-  e.target.value = '';
-});
-
-// Dialogue header & inline activation buttons
-$('#btn-export-md').addEventListener('click', exportSessionMarkdown);
-$('#btn-clear-chat').addEventListener('click', () => {
-  state.sessionLog = [];
-  brain.history = [];
-  $('#chat-stream').innerHTML = '';
-});
-$('#btn-quick-llm').addEventListener('click', () => loadLocalNeuralBrain());
-$('#btn-quick-voice').addEventListener('click', async () => {
-  const targetLang = state.lang === 'fr' ? 'fr' : 'en';
-  try {
-    await voice.enableLocalNeuralVoice({ engine: 'vits', lang: targetLang });
-    voice.speak(
-      targetLang === 'fr'
-        ? 'Voix neuronale humaine activée. Majoris deux point zéro est opérationnel.'
-        : 'Human neural voice online. Majoris two point zero is ready.',
-      targetLang
-    );
-  } catch (err) {
-    appendMessage('assistant', `Neural voice download interrupted: ${err.message}`, { meta: 'VOICE' });
-  }
-});
-
-// Local Neural Brain Drawer
-$('#brain-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  loadLocalNeuralBrain($('#cfg-browser-model').value);
-});
-$('#btn-purge-brain').addEventListener('click', async () => {
-  await neuralLLM.purgeCache();
-  $('#brain-progress-fill').style.inlineSize = '0%';
-  $('#brain-progress-text').textContent = 'Model cache purged from local browser storage.';
-  updateBrainBanner('Live Knowledge');
-});
-
-// Human Voice Studio Drawer
-$('#chk-autowarm-voice').checked = state.autoWarmVoice;
-$('#chk-autowarm-voice').addEventListener('change', (e) => {
-  state.autoWarmVoice = e.target.checked;
-  localStorage.setItem('majoris_autowarm_voice', state.autoWarmVoice ? 'on' : 'off');
-});
-$('#btn-enable-vits-en').addEventListener('click', async () => {
-  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'en', voiceId: 'en_GB-alan-medium' });
-  voice.speak('Hello. My British human neural voice is now cached locally and ready.', 'en');
-});
-$('#btn-enable-vits-fr-m').addEventListener('click', async () => {
-  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'fr', voiceId: 'fr_FR-tom-medium' });
-  voice.speak('Bonjour. Ma voix masculine française neuronale est désormais active en local.', 'fr');
-});
-$('#btn-enable-vits-fr').addEventListener('click', async () => {
-  await voice.enableLocalNeuralVoice({ engine: 'vits', lang: 'fr', voiceId: 'fr_FR-siwis-medium' });
-  voice.speak('Bonjour. Ma voix féminine française neuronale est désormais active en local.', 'fr');
-});
-$('#btn-enable-kokoro').addEventListener('click', async () => {
-  await voice.enableLocalNeuralVoice({ engine: 'kokoro', lang: 'en' });
-  voice.speak('Kokoro neural voice engine initialized locally. Ready for voice and written commands.', 'en');
-});
-
-$('#cfg-voice-provider').value = state.voiceConfig.provider || 'auto';
-$('#cfg-voice-custom').value = state.voiceConfig.customVoice || '';
-$('#cfg-tts-url').value = state.voiceConfig.ttsBaseUrl || '';
-$('#cfg-voice-speed').value = String(state.voiceConfig.speed || 0.98);
-$('#voice-speed-val').textContent = `${Number(state.voiceConfig.speed || 0.98).toFixed(2)}×`;
-$('#cfg-voice-speed').addEventListener('input', (e) => { $('#voice-speed-val').textContent = `${Number(e.target.value).toFixed(2)}×`; });
-$('#voice-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const custom = $('#cfg-voice-custom').value.trim();
-  const selected = $('#cfg-voice-select').value;
-  state.voiceConfig = {
-    ...state.voiceConfig,
-    provider: $('#cfg-voice-provider').value,
-    voiceName: custom || selected,
-    customVoice: custom,
-    ttsBaseUrl: $('#cfg-tts-url').value.trim(),
-    apiKey: $('#cfg-tts-key').value.trim() || state.voiceConfig.apiKey || '',
-    speed: Number($('#cfg-voice-speed').value) || 0.98,
-  };
-  localStorage.setItem('majoris_voice_cfg', JSON.stringify(state.voiceConfig));
-  voice.setConfig(state.voiceConfig);
-  appendMessage('assistant', `Voice Studio updated (**${state.voiceConfig.provider}** · \`${state.voiceConfig.speed}×\`).`, { meta: 'VOICE STUDIO' });
-});
-$('#btn-test-fr').addEventListener('click', () => voice.speak('Majoris deux point zéro opérationnel. Calibration vocale terminée.', 'fr'));
-$('#btn-test-en').addEventListener('click', () => voice.speak('Majoris two point zero operational. Voice calibration complete.', 'en'));
-
-// 24/7 Mission Form
-$('#mission-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const name = $('#msn-name').value.trim();
-  const prompt = $('#msn-prompt').value.trim();
-  const webhookUrl = $('#msn-webhook').value.trim();
-  const intervalSec = parseInt($('#msn-sec').value, 10) || 120;
-  if (!prompt) return;
-  if (state.daemonOnline) {
-    const headers = { 'Content-Type': 'application/json', ...(state.daemonToken ? { Authorization: `Bearer ${state.daemonToken}` } : {}) };
-    await fetch(`${state.daemonUrl}/api/missions`, { method: 'POST', headers, body: JSON.stringify({ name, prompt, intervalSec, webhookUrl }) });
-    await refreshDaemonPanels();
-  } else {
-    brain.addMission({ name, prompt, intervalSec, webhookUrl });
-    renderMissionsPanel();
-  }
-  $('#msn-name').value = '';
-  $('#msn-prompt').value = '';
-  $('#msn-webhook').value = '';
-  core.pulseShockwave([46, 242, 165], 2);
-});
-
-// Daemon + Ollama / BYOK Form
-$('#connect-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  state.daemonUrl = $('#cfg-daemon').value.trim();
-  state.daemonToken = $('#cfg-token').value.trim();
-  state.llmConfig = {
-    openaiBase: $('#cfg-llm-base').value.trim(),
-    openaiKey: $('#cfg-llm-key').value.trim(),
-    model: $('#cfg-llm-model').value.trim() || 'llama3.2',
-  };
-  localStorage.setItem('majoris_daemon_url', state.daemonUrl);
-  localStorage.setItem('majoris_daemon_token', state.daemonToken);
-  localStorage.setItem('majoris_llm_cfg', JSON.stringify(state.llmConfig));
-  const ok = await connectDaemon(state.daemonUrl);
-  appendMessage('assistant', ok ? `Connected to local MAJORIS daemon at \`${state.daemonUrl}\`.` : 'Connection settings saved (Standalone / BYOK mode).', { meta: 'BRIDGE' });
-});
-
-$$('[data-copy-cmd]').forEach((btn) => btn.addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(btn.dataset.copyCmd); } catch { /* ignore */ }
-  const orig = btn.textContent;
-  btn.textContent = 'Copied';
-  setTimeout(() => { btn.textContent = orig; }, 1500);
-}));
-
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  state.deferredInstallPrompt = e;
-  $('#btn-install-pwa').hidden = false;
-});
-$('#btn-install-pwa').addEventListener('click', async () => {
-  if (state.deferredInstallPrompt) {
-    state.deferredInstallPrompt.prompt();
-    await state.deferredInstallPrompt.userChoice;
-    state.deferredInstallPrompt = null;
-  } else toggleDrawer('connect');
-});
-
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
-}
-
-// ---------------------------------------------------------------------------
-// Boot Sequence
-// ---------------------------------------------------------------------------
-$('#cfg-daemon').value = state.daemonUrl;
-$('#cfg-llm-base').value = state.llmConfig.openaiBase || '';
-$('#cfg-llm-model').value = state.llmConfig.model || 'llama3.2';
-
-populateBrowserModels();
-populateVoiceSelect();
-renderWorkflowsPanel();
-renderMissionsPanel();
-renderMemoryPanel();
-updateClockAndPerf();
-setInterval(updateClockAndPerf, 250);
-setInterval(pollLiveTelemetry, 2500);
-requestAnimationFrame(drawMiniScope);
-
-appendMessage('assistant',
-  '**MAJORIS 2.0 online.** Ask anything in **English or French** (knowledge, live **weather**, **world clock**, **FX / units**, **SHA-256 / UUID**, Python/JS), drag **your own videos, YouTube links, or files** onto the cyan arc core, or click **⚡ Load Local AI** for streaming on-device Qwen 2.5.',
-  { meta: 'SYSTEM READY', lang: 'en' }
-);
-
-pushTrace({ phase: 'boot', thought: 'Cyan Arc-Reactor HUD online · 3-zone telemetry · NDJSON streaming · OPFS human neural voice warming…' });
-connectDaemon().then(() => pollLiveTelemetry());
-core.pulseShockwave([0, 229, 255], 1);
-
-// Restore cached OPFS human neural voices immediately; auto-warm primary language voice in background
-voice.initCachedVoices().then((cached) => {
-  if (!cached.length && state.autoWarmVoice) {
-    const initialLang = state.lang === 'fr' || /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
-    setTimeout(() => {
-      if (state.autoWarmVoice) voice.warmNeuralVoice(initialLang, { silent: true });
-    }, 1200);
-  }
-});
-
-window.MAJORIS = {
-  state,
-  core,
-  stage,
-  brain,
-  neuralLLM,
-  voice,
-  submitCommand,
-  handleUrlTranspose,
-  handleVisionCapture,
-  loadLocalNeuralBrain,
-  openTransposeModal,
-  closeTransposeModal,
-  toggleDrawer,
-  openCmdk,
-  closeCmdk,
-  exportSessionMarkdown,
-};

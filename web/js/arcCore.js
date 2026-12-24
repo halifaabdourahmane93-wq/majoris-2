@@ -1,32 +1,39 @@
 // MAJORIS 2.0 — Ultra-Performant 60–120fps Electric-Cyan Holographic Arc-Reactor Core Engine.
-// Iconic cinematic holographic HUD aesthetic (Deep Obsidian Void #01070f + Electric Cyan #00e5ff + Ice Blue #7df9ff):
+// Iconic cinematic holographic HUD aesthetic (Obsidian Void #01070f + Electric Cyan #00e5ff + Ice Blue #7df9ff):
 //   - Zero shadowBlur in hot loop, precomputed offscreen volumetric glow sprite, 140-vertex geodesic sphere
 //     with precomputed static edge pairs (~75x faster than O(N^2)), and precomputed 120-tick trig lookup tables.
-//   - 4 counter-rotating mechanical segmented arc rings with precision notches & micro-gaps.
+//   - 3D perspective tilted gyroscope ellipse rings + 4 counter-rotating mechanical segmented arc rings.
 //   - 72-bar symmetrical radial voice equalizer reacting live to microphone / neural speech FFT.
 //   - Inner 8-segment rotating Arc-Reactor turbine aperture + luminous plasma heart.
-//   - Orbital 45° tactical callout leader lines displaying live CPU/RAM, FPS/latency, brain, voice, memory.
-//   - Magnetic drag-to-core optical tether beam & download/load progress gauge.
+//   - 8 choreographed kinematic modes synced to body[data-core-mode].
+//   - Unified rAF loop with setAudioProvider, setFrameCallback, setTether, setPaused, getPerfMetrics.
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
 const STATE_MODES = {
   idle:        { core: [0, 229, 255],   bright: [200, 248, 255], accent: [56, 189, 248],  speed: 0.78, energy: 0.28 },
-  listening:   { core: [56, 232, 255],  bright: [235, 252, 255], accent: [46, 242, 165],  speed: 1.55, energy: 0.78 },
-  thinking:    { core: [0, 229, 255],   bright: [255, 226, 178], accent: [255, 159, 46],  speed: 2.25, energy: 0.88 },
+  listening:   { core: [56, 232, 255],  bright: [232, 251, 255], accent: [125, 249, 255], speed: 1.55, energy: 0.78 },
+  thinking:    { core: [0, 229, 255],   bright: [255, 230, 178], accent: [255, 179, 0],   speed: 2.25, energy: 0.88 },
+  tool_exec:   { core: [0, 212, 245],   bright: [224, 248, 255], accent: [255, 179, 0],   speed: 1.95, energy: 0.82 },
   speaking:    { core: [0, 238, 255],   bright: [232, 251, 255], accent: [125, 249, 255], speed: 1.65, energy: 0.82 },
-  transposing: { core: [110, 245, 255], bright: [255, 255, 255], accent: [255, 170, 60],  speed: 2.55, energy: 0.96 },
-  loading:     { core: [0, 210, 255],   bright: [220, 250, 255], accent: [46, 242, 165],  speed: 1.95, energy: 0.74 },
-  mission:     { core: [0, 212, 245],   bright: [205, 246, 255], accent: [46, 242, 165],  speed: 1.25, energy: 0.56 },
+  transposing: { core: [110, 245, 255], bright: [255, 255, 255], accent: [255, 179, 0],   speed: 2.55, energy: 0.96 },
+  loading:     { core: [0, 210, 255],   bright: [220, 250, 255], accent: [255, 179, 0],   speed: 1.95, energy: 0.74 },
+  alert:       { core: [255, 77, 109],  bright: [255, 210, 220], accent: [255, 179, 0],   speed: 2.35, energy: 0.94 },
 };
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 
+const OUTER_SEGS = [8, 62, 74, 118, 134, 172, 188, 242, 256, 304, 318, 352];
+const MID_SEGS = [0, 48, 64, 110, 148, 208, 224, 294, 310, 344];
+const ACCENT_SEGS = [15, 78, 195, 258];
+const INNER_SEGS = [0, 28, 45, 73, 90, 118, 135, 163, 180, 208, 225, 253, 270, 298, 315, 343];
+
 export class HolographicArcCore {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+    this._destroyed = false;
     this.mode = 'idle';
     this.time = 0;
     this.dpr = 1;
@@ -52,16 +59,20 @@ export class HolographicArcCore {
     this.audioLevel = 0;
     this.spectrum = new Float32Array(72);
     this.ripples = [];
-    this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this._audioProvider = null;
+    this._frameCallback = null;
+    this.reducedMotion = typeof matchMedia === 'function'
+      ? matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false;
 
     // Live performance telemetry (EMA)
     this.fps = 60;
     this.frameMs = 1.2;
 
-    // Live HUD callout data synced from main orchestrator
+    // Live HUD callout data synced from main orchestrator (honest null when daemon offline)
     this.hudData = {
-      cpuPct: 0,
-      ramPct: 0,
+      cpuPct: null,
+      ramPct: null,
       brain: 'LIVE KNOWLEDGE',
       voice: 'OS NATURAL',
       latencyMs: 0,
@@ -78,7 +89,7 @@ export class HolographicArcCore {
       this._tickSin[i] = Math.sin(a);
     }
 
-    // Precompute 140-vertex Fibonacci geodesic sphere + static edge pairs (no O(N^2) per frame!)
+    // Precompute 140-vertex Fibonacci geodesic sphere + static edge pairs
     const N = 140;
     const golden = Math.PI * (3 - Math.sqrt(5));
     this.spherePts = [];
@@ -99,7 +110,9 @@ export class HolographicArcCore {
       const a = this.spherePts[i];
       for (let j = i + 1; j < N; j++) {
         const b = this.spherePts[j];
-        const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dz = a.z - b.z;
         if (dx * dx + dy * dy + dz * dz < maxEdge2) {
           this.edges.push([i, j]);
         }
@@ -110,7 +123,7 @@ export class HolographicArcCore {
     this._projZ = new Float32Array(N);
     this._projP = new Float32Array(N);
 
-    // Subtle cyan spatial micro-particles (sparse, cinematic — never chaotic)
+    // Subtle cyan spatial micro-particles
     this.sparks = Array.from({ length: 48 }, (_, i) => ({
       angle: Math.random() * TAU,
       dist: 1.55 + Math.random() * 1.4,
@@ -119,9 +132,9 @@ export class HolographicArcCore {
       phase: Math.random() * TAU,
     }));
 
-    // Offscreen glow sprite & hex backdrop buffer
     this._glowCanvas = document.createElement('canvas');
     this.resize();
+    this.#syncBodyMode();
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize, { passive: true });
@@ -129,11 +142,20 @@ export class HolographicArcCore {
     this._raf = requestAnimationFrame((t) => this.#tick(t));
   }
 
+  #syncBodyMode() {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.coreMode = this.mode;
+    }
+  }
+
   #buildGlowSprite() {
-    const size = Math.max(256, Math.min(720, Math.round(this.baseR * 4.4)));
+    const size = 256;
+    this._glowSize = Math.max(256, Math.min(720, Math.round(this.baseR * 4.4)));
+    if (this._glowBuilt) return;
     this._glowCanvas.width = size;
     this._glowCanvas.height = size;
-    const gctx = this._glowCanvas.getContext('2d');
+    const gctx = this._glowCanvas.getContext('2d', { willReadFrequently: true });
+    if (!gctx) return;
     const c = size / 2;
     const grad = gctx.createRadialGradient(c, c, size * 0.01, c, c, c);
     grad.addColorStop(0, 'rgba(220, 252, 255, 0.34)');
@@ -143,18 +165,17 @@ export class HolographicArcCore {
     grad.addColorStop(1, 'rgba(1, 7, 15, 0)');
     gctx.fillStyle = grad;
     gctx.fillRect(0, 0, size, size);
-    this._glowSize = size;
+    this._glowBuilt = true;
   }
 
   resize() {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.w = window.innerWidth;
-    this.h = window.innerHeight;
+    this.w = window.innerWidth || this.canvas.width || 1440;
+    this.h = window.innerHeight || this.canvas.height || 900;
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
 
     if (this.w >= 1180) {
-      // Exact balanced center between left tactical rail (288px) and right dialogue HUD
       const leftRailEdge = 288;
       const rightPanelW = 20 + Math.min(416, this.w * 0.31);
       const openW = Math.max(360, this.w - leftRailEdge - rightPanelW);
@@ -170,7 +191,11 @@ export class HolographicArcCore {
   }
 
   setMode(mode) {
-    if (STATE_MODES[mode]) this.mode = mode;
+    const normalized = mode === 'mission' ? 'tool_exec' : mode;
+    if (STATE_MODES[normalized]) {
+      this.mode = normalized;
+      this.#syncBodyMode();
+    }
   }
 
   setPaused(paused) {
@@ -186,8 +211,20 @@ export class HolographicArcCore {
     Object.assign(this.hudData, patch);
   }
 
-  getPerfStats() {
+  setAudioProvider(fn) {
+    this._audioProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setFrameCallback(fn) {
+    this._frameCallback = typeof fn === 'function' ? fn : null;
+  }
+
+  getPerfMetrics() {
     return { fps: Math.round(this.fps), frameMs: Number(this.frameMs.toFixed(2)) };
+  }
+
+  getPerfStats() {
+    return this.getPerfMetrics();
   }
 
   setLoadProgress(fraction = 0, label = '') {
@@ -199,10 +236,24 @@ export class HolographicArcCore {
     this._dropGoal = active ? 1 : 0;
   }
 
+  setTether(ptOrNull) {
+    if (!ptOrNull || ptOrNull.active === false) {
+      this.tether.active = false;
+      return;
+    }
+    const x = Number(ptOrNull.x);
+    const y = Number(ptOrNull.y);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      this.tether.x = x;
+      this.tether.y = y;
+      this.tether.active = true;
+    } else {
+      this.tether.active = false;
+    }
+  }
+
   setDragTether(x, y, active) {
-    this.tether.x = x;
-    this.tether.y = y;
-    this.tether.active = Boolean(active);
+    this.setTether(active ? { x, y, active: true } : null);
   }
 
   setPointer(x, y) {
@@ -211,7 +262,7 @@ export class HolographicArcCore {
   }
 
   setAudioSpectrum(bins, level = 0) {
-    this.audioLevel = level;
+    this.audioLevel = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
     if (bins && bins.length) {
       const step = Math.max(1, Math.floor(bins.length / this.spectrum.length));
       for (let i = 0; i < this.spectrum.length; i++) {
@@ -237,21 +288,45 @@ export class HolographicArcCore {
     return Math.hypot(clientX - this.cx, clientY - this.cy) <= this.baseR * radiusMultiplier;
   }
 
+  destroy() {
+    this._destroyed = true;
+    if (this._raf) cancelAnimationFrame(this._raf);
+    this._raf = null;
+    window.removeEventListener('resize', this._onResize);
+  }
+
   #rgb(arr, alpha = 1) {
     return `rgba(${arr[0] | 0},${arr[1] | 0},${arr[2] | 0},${alpha})`;
   }
 
   #tick(now) {
-    this._raf = requestAnimationFrame((t) => this.#tick(t));
-    if (document.hidden || this.paused) {
+    if (this._destroyed) return;
+    if ((typeof document !== 'undefined' && document.hidden) || this.paused) {
       this._last = now;
+      if (!this._destroyed) this._raf = requestAnimationFrame((t) => this.#tick(t));
       return;
     }
     const rawDt = now - this._last;
-    const dt = Math.min(0.05, rawDt / 1000);
+    const dt = Math.min(0.05, Math.max(0.001, rawDt / 1000));
     this._last = now;
     if (rawDt > 1) {
       this.fps = lerp(this.fps, Math.min(144, 1000 / rawDt), 0.08);
+    }
+
+    if (this._audioProvider) {
+      try {
+        const provided = this._audioProvider();
+        if (provided) {
+          if (provided instanceof Uint8Array || Array.isArray(provided)) {
+            let sum = 0;
+            for (let i = 0; i < provided.length; i++) sum += provided[i];
+            const lvl = provided.length ? sum / (provided.length * 255) : 0;
+            this.setAudioSpectrum(provided, lvl);
+          } else if (typeof provided === 'object') {
+            this.setAudioSpectrum(provided.bins || null, provided.level ?? 0);
+          }
+        }
+      } catch { /* ignore provider errors */ }
     }
 
     const t0 = performance.now();
@@ -273,8 +348,8 @@ export class HolographicArcCore {
     if (this.audioLevel < 0.015) {
       for (let i = 0; i < 72; i++) {
         const a = (i / 72) * TAU;
-        const sym = Math.abs(Math.sin(a * 3 + this.time * 1.9)) * 0.24 +
-                    Math.abs(Math.cos(a * 6 - this.time * 2.7)) * 0.14;
+        const sym = Math.abs(Math.sin(a * 3 + this.time * 1.9)) * 0.24
+          + Math.abs(Math.cos(a * 6 - this.time * 2.7)) * 0.14;
         const target = 0.08 + sym * (0.45 + this.energy * 0.9);
         this.spectrum[i] = lerp(this.spectrum[i], target, 0.18);
       }
@@ -283,6 +358,20 @@ export class HolographicArcCore {
     this.#draw(dt);
     const drawDur = performance.now() - t0;
     this.frameMs = lerp(this.frameMs, drawDur, 0.1);
+
+    if (this._frameCallback) {
+      try {
+        this._frameCallback({
+          now,
+          dt,
+          mode: this.mode,
+          fps: Math.round(this.fps),
+          frameMs: Number(this.frameMs.toFixed(2)),
+          audioLevel: this.audioLevel,
+        });
+      } catch { /* ignore frame callback errors */ }
+    }
+    if (!this._destroyed) this._raf = requestAnimationFrame((t) => this.#tick(t));
   }
 
   #drawArcSegs(ctx, cx, cy, r, rot, segments, color, width, alpha) {
@@ -300,6 +389,7 @@ export class HolographicArcCore {
 
   #draw(dt) {
     const ctx = this.ctx;
+    if (!ctx) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     // 1. Deep obsidian space backdrop (#01070f)
@@ -311,11 +401,22 @@ export class HolographicArcCore {
     const R = this.baseR * (1 + this.dropHover * 0.09 + this.audioLevel * 0.055);
     const t = this.time;
 
-    // 2. Single-blit offscreen volumetric cyan halo (zero per-frame gradient allocation!)
+    // 2. Single-blit offscreen volumetric cyan halo (zero per-frame gradient allocation)
     const gSize = this._glowSize * (1 + this.energy * 0.18);
     ctx.drawImage(this._glowCanvas, cx - gSize / 2, cy - gSize / 2, gSize, gSize);
 
-    // 3. Subtle concentric range circles & crosshair ticks
+    // 3. 3D perspective tilted gyroscope orbital rings
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = this.#rgb(this.colCore, 0.16 + this.energy * 0.08);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, R * 1.54, R * 0.48, t * 0.16 + 0.35, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = this.#rgb(this.colBright, 0.12 + this.energy * 0.06);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, R * 1.48, R * 0.42, -t * 0.12 - 0.55, 0, TAU);
+    ctx.stroke();
+
+    // 4. Subtle concentric range circles & crosshair ticks
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.055)';
     ctx.beginPath();
@@ -341,7 +442,7 @@ export class HolographicArcCore {
     }
     ctx.stroke();
 
-    // 4. Sweeping radar scan fan (drawn with layered translucent wedges — zero GC!)
+    // 5. Sweeping radar scan fan
     const scanA = t * 0.85;
     for (let s = 0; s < 6; s++) {
       const a0 = scanA - s * 0.085;
@@ -360,14 +461,16 @@ export class HolographicArcCore {
     ctx.lineTo(cx + Math.cos(scanA) * R * 1.46, cy + Math.sin(scanA) * R * 1.46);
     ctx.stroke();
 
-    // 5. Outer 120-tick precision azimuth compass dial (precomputed cos/sin)
+    // 6. Outer 120-tick precision azimuth compass dial
     const dialR = R * 1.47;
     const dialRot = t * 0.04;
-    const cd = Math.cos(dialRot), sd = Math.sin(dialRot);
+    const cd = Math.cos(dialRot);
+    const sd = Math.sin(dialRot);
     ctx.beginPath();
     for (let i = 0; i < this._tickCount; i++) {
       if (i % 10 === 0) continue;
-      const bx = this._tickCos[i], by = this._tickSin[i];
+      const bx = this._tickCos[i];
+      const by = this._tickSin[i];
       const rx = bx * cd - by * sd;
       const ry = bx * sd + by * cd;
       const len = i % 5 === 0 ? 7 : 3;
@@ -380,7 +483,8 @@ export class HolographicArcCore {
 
     ctx.beginPath();
     for (let i = 0; i < this._tickCount; i += 10) {
-      const bx = this._tickCos[i], by = this._tickSin[i];
+      const bx = this._tickCos[i];
+      const by = this._tickSin[i];
       const rx = bx * cd - by * sd;
       const ry = bx * sd + by * cd;
       ctx.moveTo(cx + rx * (dialR - 12), cy + ry * (dialR - 12));
@@ -397,44 +501,28 @@ export class HolographicArcCore {
     ctx.fillStyle = this.#rgb(this.colBright, 0.56);
     for (const deg of [0, 90, 180, 270]) {
       const a = deg * DEG - Math.PI / 2;
-      const lx = cx + Math.cos(a) * (dialR + 14);
-      const ly = cy + Math.sin(a) * (dialR + 14);
-      ctx.fillText(String(deg).padStart(3, '0') + '°', lx, ly);
+      ctx.fillText(String(deg).padStart(3, '0') + '°', cx + Math.cos(a) * (dialR + 14), cy + Math.sin(a) * (dialR + 14));
     }
 
-    // 6. Signature Counter-Rotating Mechanical Segmented Arc-Reactor Rings (two-pass glow, zero shadowBlur!)
-    const outerSegs = [8, 62, 74, 118, 134, 172, 188, 242, 256, 304, 318, 352];
-    const midSegs = [0, 48, 64, 110, 148, 208, 224, 294, 310, 344];
-    const accentSegs = [15, 78, 195, 258];
-    const innerSegs = [0, 28, 45, 73, 90, 118, 135, 163, 180, 208, 225, 253, 270, 298, 315, 343];
+    // 7. Counter-Rotating Mechanical Segmented Arc-Reactor Rings
+    this.#drawArcSegs(ctx, cx, cy, R * 1.33, t * 0.24, OUTER_SEGS, this.colCore, 6.5, 0.14);
+    this.#drawArcSegs(ctx, cx, cy, R * 1.33, t * 0.24, OUTER_SEGS, this.colCore, 2.2, 0.72 + this.energy * 0.2);
+    this.#drawArcSegs(ctx, cx, cy, R * 1.24, -t * 0.18, MID_SEGS, this.colBright, 1.0, 0.45);
+    this.#drawArcSegs(ctx, cx, cy, R * 1.06, -t * 0.62, ACCENT_SEGS, this.colAccent, 7.5, 0.16);
+    this.#drawArcSegs(ctx, cx, cy, R * 1.06, -t * 0.62, ACCENT_SEGS, this.colAccent, 2.8, 0.85);
+    this.#drawArcSegs(ctx, cx, cy, R * 0.94, t * 0.42, MID_SEGS, this.colCore, 4.5, 0.15);
+    this.#drawArcSegs(ctx, cx, cy, R * 0.94, t * 0.42, MID_SEGS, this.colBright, 1.6, 0.78);
+    this.#drawArcSegs(ctx, cx, cy, R * 0.78, -t * 0.95, INNER_SEGS, this.colCore, 2.0, 0.58);
 
-    // Ring A (R * 1.33) — thick segmented armor arc
-    this.#drawArcSegs(ctx, cx, cy, R * 1.33, t * 0.24, outerSegs, this.colCore, 6.5, 0.14);
-    this.#drawArcSegs(ctx, cx, cy, R * 1.33, t * 0.24, outerSegs, this.colCore, 2.2, 0.72 + this.energy * 0.2);
-
-    // Ring B (R * 1.24) — thin hairline dashed precision rail
-    this.#drawArcSegs(ctx, cx, cy, R * 1.24, -t * 0.18, midSegs, this.colBright, 1.0, 0.45);
-
-    // Ring C (R * 1.06) — fast tactical accent arc (amber on thinking, emerald on listening, cyan idle)
-    this.#drawArcSegs(ctx, cx, cy, R * 1.06, -t * 0.62, accentSegs, this.colAccent, 7.5, 0.16);
-    this.#drawArcSegs(ctx, cx, cy, R * 1.06, -t * 0.62, accentSegs, this.colAccent, 2.8, 0.85);
-
-    // Ring D (R * 0.94) — high-density rotating mechanical bezel
-    this.#drawArcSegs(ctx, cx, cy, R * 0.94, t * 0.42, midSegs, this.colCore, 4.5, 0.15);
-    this.#drawArcSegs(ctx, cx, cy, R * 0.94, t * 0.42, midSegs, this.colBright, 1.6, 0.78);
-
-    // Ring E (R * 0.78) — inner reactor collar
-    this.#drawArcSegs(ctx, cx, cy, R * 0.78, -t * 0.95, innerSegs, this.colCore, 2.0, 0.58);
-
-    // 7. 72-Bar Symmetrical Radial Voice / Energy Equalizer
+    // 8. 72-Bar Symmetrical Radial Voice / Energy Equalizer
     const eqBase = R * 1.11;
     const eqMax = R * (0.14 + this.audioLevel * 0.16);
     ctx.beginPath();
     for (let i = 0; i < 72; i++) {
       const a = (i / 72) * TAU - Math.PI / 2;
-      const v = this.spectrum[i];
-      const len = 3 + v * eqMax;
-      const ca = Math.cos(a), sa = Math.sin(a);
+      const len = 3 + this.spectrum[i] * eqMax;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
       ctx.moveTo(cx + ca * eqBase, cy + sa * eqBase);
       ctx.lineTo(cx + ca * (eqBase + len), cy + sa * (eqBase + len));
     }
@@ -442,17 +530,21 @@ export class HolographicArcCore {
     ctx.lineWidth = 2.0;
     ctx.stroke();
 
-    // 8. Precomputed 140-vertex 3D Geodesic Synaptic Mesh (fast flat-typed-array projection!)
+    // 9. Precomputed 140-vertex 3D Geodesic Synaptic Mesh
     const ay = t * 0.44 + this.pointer.x * 0.75;
     const ax = t * 0.24 + this.pointer.y * 0.55;
-    const cosY = Math.cos(ay), sinY = Math.sin(ay);
-    const cosX = Math.cos(ax), sinX = Math.sin(ax);
+    const cosY = Math.cos(ay);
+    const sinY = Math.sin(ay);
+    const cosX = Math.cos(ax);
+    const sinX = Math.sin(ax);
     const coreR = R * 0.65;
 
     for (let i = 0; i < this.spherePts.length; i++) {
       const pt = this.spherePts[i];
       const breathe = 1 + 0.03 * Math.sin(t * 2.4 + pt.pulse) * (0.4 + this.energy);
-      const x0 = pt.x * breathe, y0 = pt.y * breathe, z0 = pt.z * breathe;
+      const x0 = pt.x * breathe;
+      const y0 = pt.y * breathe;
+      const z0 = pt.z * breathe;
       const x1 = x0 * cosY + z0 * sinY;
       const z1 = -x0 * sinY + z0 * cosY;
       const y2 = y0 * cosX - z1 * sinX;
@@ -464,7 +556,6 @@ export class HolographicArcCore {
       this._projP[i] = persp;
     }
 
-    // Two batched draw calls for ALL geodesic edges (back vs front hemisphere)
     ctx.lineWidth = 0.75;
     ctx.beginPath();
     for (let k = 0; k < this.edges.length; k++) {
@@ -488,7 +579,6 @@ export class HolographicArcCore {
     ctx.strokeStyle = this.#rgb(this.colBright, 0.34 + this.energy * 0.24);
     ctx.stroke();
 
-    // Glowing synaptic nodes
     ctx.fillStyle = this.#rgb(this.colBright, 0.72);
     ctx.beginPath();
     for (let i = 0; i < this.spherePts.length; i++) {
@@ -499,34 +589,32 @@ export class HolographicArcCore {
     }
     ctx.fill();
 
-    // 9. Inner 8-Blade Arc-Reactor Turbine Aperture + Plasma Heart
+    // 10. Inner 8-Blade Arc-Reactor Turbine Aperture + Plasma Heart
     ctx.strokeStyle = this.#rgb(this.colBright, 0.85);
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(cx, cy, R * 0.34, 0, TAU);
     ctx.stroke();
 
-    // Solid thick glowing outer plasma ring inside reactor
     ctx.strokeStyle = this.#rgb(this.colCore, 0.26);
     ctx.lineWidth = 10;
     ctx.beginPath();
     ctx.arc(cx, cy, R * 0.34, 0, TAU);
     ctx.stroke();
 
-    // 8 turbine coils
     const turbRot = t * 0.55;
     ctx.strokeStyle = this.#rgb(this.colBright, 0.82);
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU + turbRot;
-      const ca = Math.cos(a), sa = Math.sin(a);
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
       ctx.moveTo(cx + ca * R * 0.21, cy + sa * R * 0.21);
       ctx.lineTo(cx + ca * R * 0.39, cy + sa * R * 0.39);
     }
     ctx.stroke();
 
-    // Inner bright plasma core
     const pulse = 1 + 0.08 * Math.sin(t * 4.2) + this.audioLevel * 0.16;
     ctx.fillStyle = this.#rgb(this.colCore, 0.34);
     ctx.beginPath();
@@ -541,7 +629,7 @@ export class HolographicArcCore {
     ctx.arc(cx, cy, R * 0.055 * pulse, 0, TAU);
     ctx.fill();
 
-    // 10. Ambient floating cyan particles
+    // 11. Ambient floating cyan particles
     ctx.fillStyle = this.#rgb(this.colBright, 0.32);
     ctx.beginPath();
     for (let i = 0; i < this.sparks.length; i++) {
@@ -555,7 +643,7 @@ export class HolographicArcCore {
     }
     ctx.fill();
 
-    // 11. Expanding optical shockwave ripples
+    // 12. Expanding optical shockwave ripples
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const sw = this.ripples[i];
       sw.r += sw.speed * dt;
@@ -568,16 +656,16 @@ export class HolographicArcCore {
       ctx.stroke();
     }
 
-    // 12. Live Download / Neural Load Progress Arc
+    // 13. Live Download / Neural Load Progress Arc (amber compute accent)
     if (this.loadProgress > 0.005 && this.loadProgress < 0.999) {
       const pR = R * 1.56;
-      ctx.strokeStyle = 'rgba(46, 242, 165, 0.2)';
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.22)';
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(cx, cy, pR, 0, TAU);
       ctx.stroke();
 
-      ctx.strokeStyle = '#2ef2a5';
+      ctx.strokeStyle = '#7df9ff';
       ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.arc(cx, cy, pR, -Math.PI / 2, -Math.PI / 2 + TAU * this.loadProgress);
@@ -585,18 +673,17 @@ export class HolographicArcCore {
 
       ctx.font = '600 10px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#2ef2a5';
+      ctx.fillStyle = '#e8fbff';
       ctx.fillText(this.loadLabel || `LOADING ${Math.round(this.loadProgress * 100)}%`, cx, cy + pR + 18);
     }
 
-    // 13. Orbital 45° Tactical Callout Leader Lines (Desktop only — zero clutter!)
+    // 14. Orbital 45° Tactical Callout Leader Lines (Desktop only)
     if (this.w >= 1180 && R >= 104) {
       this.#drawCallouts(ctx, cx, cy, R);
     }
 
-    // 14. Magnetic Drag-to-Core Optical Tether Beam
+    // 15. Magnetic Drag-to-Core Optical Tether Beam
     if (this.tether.alpha > 0.02) {
-      ctx.save();
       ctx.strokeStyle = this.#rgb(this.colBright, 0.72 * this.tether.alpha);
       ctx.lineWidth = 1.6;
       ctx.setLineDash([8, 6]);
@@ -608,12 +695,10 @@ export class HolographicArcCore {
       ctx.beginPath();
       ctx.arc(this.tether.x, this.tether.y, 12, 0, TAU);
       ctx.stroke();
-      ctx.restore();
     }
 
-    // 15. Drop-onto-core targeting reticle
+    // 16. Drop-onto-core targeting reticle
     if (this.dropHover > 0.02) {
-      ctx.save();
       ctx.strokeStyle = `rgba(125, 249, 255, ${0.9 * this.dropHover})`;
       ctx.lineWidth = 2.2;
       ctx.setLineDash([14, 8]);
@@ -625,18 +710,19 @@ export class HolographicArcCore {
       ctx.textAlign = 'center';
       ctx.fillStyle = `rgba(232, 251, 255, ${0.95 * this.dropHover})`;
       ctx.fillText('LOCK ONTO CORE TO TRANSPOSE', cx, cy + R * 1.78);
-      ctx.restore();
     }
   }
 
   #drawCallouts(ctx, cx, cy, R) {
     const d = this.hudData;
+    const cpuLabel = d.cpuPct === null || d.cpuPct === undefined ? '--' : `${d.cpuPct}%`;
+    const ramLabel = d.ramPct === null || d.ramPct === undefined ? '--' : `${d.ramPct}%`;
     const callouts = [
       {
         angle: -140 * DEG,
         dir: -1,
         label: `CORE // ${this.mode.toUpperCase()}`,
-        sub: `CPU ${d.cpuPct}% · RAM ${d.ramPct}%`,
+        sub: `CPU ${cpuLabel} · RAM ${ramLabel}`,
       },
       {
         angle: -40 * DEG,

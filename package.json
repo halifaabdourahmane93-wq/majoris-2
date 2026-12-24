@@ -1,7 +1,7 @@
 {
   "name": "majoris-2",
-  "version": "2.1.0",
-  "description": "MAJORIS 2.0 — Autonomous Local-First Spatial Intelligence OS with natural neural voice (EN/FR), gesture-driven multimodal X-Ray transposition, Glass-Box observability, 18+ local OS tools, Vision capture, MCP JSON-RPC bridge, and 24/7 daemon across macOS, Linux, Windows, Docker, Android, and iOS.",
+  "version": "2.2.0",
+  "description": "MAJORIS 2.0 — Autonomous Local-First Spatial Intelligence OS with natural neural voice (EN/FR), gesture-driven multimodal X-Ray transposition, Glass-Box observability, 30+ local OS tools, bidirectional MCP 2025-03-26 bridge, QR LAN pairing, and 24/7 daemon across macOS, Linux, Windows, Docker, Android, and iOS.",
   "type": "module",
   "bin": {
     "majoris": "./cli.mjs"
@@ -9,8 +9,9 @@
   "scripts": {
     "start": "node cli.mjs start",
     "lan": "node cli.mjs start --lan",
+    "mcp": "node cli.mjs mcp-stdio",
     "doctor": "node cli.mjs doctor",
-    "test": "node --test tests/majoris.test.mjs"
+    "test": "node --test tests/majoris.test.mjs tests/m1-core-tools.test.mjs tests/m2-daemon-agent-mcp.test.mjs tests/m3-voice-brain.test.mjs tests/m4-spatial-transposer.test.mjs tests/m5-hud-markdown.test.mjs"
   },
   "keywords": [
     "autonomous-agent",

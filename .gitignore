@@ -1,4 +1,13 @@
-.DS_Store
+# Coordination & local runtime artifacts (never committed or published)
+.agents/
+PROJECT.md
+TEST_INFRA.md
+TEST_READY.md
+tests/e2e/__pycache__/
+*.pyc
 *.log
+.DS_Store
 node_modules/
-.majoris-tmp/
+_site/
+.majoris/
+auth.json

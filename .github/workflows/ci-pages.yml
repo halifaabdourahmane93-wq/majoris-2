@@ -1,7 +1,9 @@
-name: Verify Majoris 2.0 Daemon & Deploy Live PWA
+name: CI & GitHub Pages
 
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -15,29 +17,67 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test:
-    name: Daemon, Tools, Workflows, MCP, Voice & API Tests
+  verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
-      - run: node cli.mjs doctor
 
-  deploy:
-    name: Deploy MAJORIS 2.0 Spatial PWA to GitHub Pages
-    needs: test
+      - name: Syntax check JS/MJS and shell installer
+        run: |
+          for f in cli.mjs sw.js daemon/*.mjs web/js/*.js tests/*.mjs; do
+            node --check "$f"
+          done
+          bash -n installers/install.sh
+
+      - name: Brand & media hygiene gate
+        run: |
+          P1="j\.?a\.?r\.?v\.?i\.?s"
+          P2="iron\s*man"
+          P3="st""a""rk"
+          P4="dQw4""w9WgXcQ|zjkB""MFhNj_g"
+          PATTERN="${P1}|${P2}|${P3}|${P4}"
+          if grep -E -r -i -n "$PATTERN" index.html manifest.webmanifest sw.js cli.mjs daemon/ web/ installers/ README.md package.json; then
+            echo "Hygiene gate failed: forbidden term or hardcoded demo media detected."
+            exit 1
+          fi
+
+      - name: Run unit test suites
+        run: npm test
+
+      - name: Verify CLI doctor
+        run: node cli.mjs doctor
+
+  deploy-pages:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stage static web files only into _site/
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp index.html manifest.webmanifest sw.js _site/
+          cp -r web _site/web
+          if [ -d assets ]; then cp -r assets _site/assets; fi
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
-      - id: deployment
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4
